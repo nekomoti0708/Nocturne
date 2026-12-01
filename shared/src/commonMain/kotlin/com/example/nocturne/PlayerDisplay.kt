@@ -1,8 +1,16 @@
 package com.example.nocturne
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,7 +23,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -38,28 +45,29 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.icons.Back
+import com.example.nocturne.icons.Folder
 import com.example.nocturne.icons.Home
 import com.example.nocturne.icons.Icons
 import com.example.nocturne.icons.Loop
@@ -68,6 +76,7 @@ import com.example.nocturne.icons.Next
 import com.example.nocturne.icons.Start
 import com.example.nocturne.icons.Stop
 import com.materialkolor.material3.DynamicMaterialTheme
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 data class PlayListItem(
@@ -101,10 +110,58 @@ expect object PlayerController {
 }
 
 
+fun getNextSong(
+    currentMusic: String,
+    playlist: List<PlayListItem>,
+    allFiles: List<MediaItem>
+): String? {
+    if (playlist.isEmpty()) return null
+    val currentIndex = playlist.indexOfFirst { it.path == currentMusic }
+    if (currentIndex != -1) {
+        val nextIndex = (currentIndex + 1) % playlist.size
+        return playlist[nextIndex].path
+    }
+    val originalIndex = allFiles.indexOfFirst { it.path == currentMusic }
+    if (originalIndex != -1) {
+        val nextItem = playlist.firstOrNull { it.index > originalIndex }
+            ?: playlist.first()
+        return nextItem.path
+    }
+    return playlist.first().path
+}
+
+fun getPrevSong(
+    currentMusic: String,
+    playlist: List<PlayListItem>,
+    allFiles: List<MediaItem>
+): String? {
+    if (playlist.isEmpty()) return null
+    val currentIndex = playlist.indexOfFirst { it.path == currentMusic }
+    if (currentIndex > 0) {
+        return playlist[currentIndex - 1].path
+    } else if (currentIndex == 0) {
+        return playlist.last().path
+    }
+    val originalIndex = allFiles.indexOfFirst { it.path == currentMusic }
+    if (originalIndex != -1) {
+        val prevItem = playlist.lastOrNull { it.index < originalIndex }
+            ?: playlist.last()
+        return prevItem.path
+    }
+    return playlist.last().path
+}
+
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     val mediaFiles = rememberMusicMediaList(musicsUrl)
+    val folderStorage = rememberFolderStorage()
+    val scope = rememberCoroutineScope()
+
+    // 保存された音量を初期読み込み
+    LaunchedEffect(Unit) {
+        PlayerController.volume = folderStorage.getVolume()
+    }
 
     // musics
     var isOpenMusics by remember { mutableStateOf(false) }
@@ -116,6 +173,26 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
         mutableStateOf(listOf<PlayListItem>())
     }
 
+    // 初回（mediaFilesが取得できた時）のデータ反映および保存処理
+    LaunchedEffect(mediaFiles) {
+        mediaFiles?.let { profile ->
+            saveProfileToPath(musicsUrl, profile)
+
+            val allFiles = profile.allFiles
+            val checkedFiles = allFiles.filter { it.isCheck }
+            val effectiveList = if (checkedFiles.isNotEmpty()) checkedFiles else allFiles
+
+            musicPlayList = effectiveList.mapIndexed { idx, file ->
+                val absIndex = allFiles.indexOfFirst { f -> f.path == file.path }
+                PlayListItem(
+                    index = if (absIndex != -1) absIndex else idx,
+                    name = file.name,
+                    path = file.path
+                )
+            }.sortedBy { it.index }
+        }
+    }
+
     // 再生完了時の処理 (ループおよびプレイリストの次の曲へ送り)
     LaunchedEffect(PlayerController.isEnded) {
         if (PlayerController.isEnded) {
@@ -123,28 +200,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 PlayerController.seekTo(0L)
                 PlayerController.play()
             } else {
-                val currentList = musicPlayList.toList()
                 val allFiles = mediaFiles?.allFiles ?: emptyList()
-
-                if (currentList.isNotEmpty()) {
-                    val currentIndex = currentList.indexOfFirst { it.path == nowMusic }
-                    val nextItem = if (currentIndex != -1) {
-                        // 現在再生中の曲がプレイリストに残っている場合：次の曲へ
-                        val nextIndex = (currentIndex + 1) % currentList.size
-                        currentList[nextIndex]
-                    } else {
-                        // 再生中の曲のチェックが外されていた場合：
-                        // 全ファイルリスト内の元の絶対インデックス(位置)を調べる
-                        val deletedOriginalIndex = allFiles.indexOfFirst { it.path == nowMusic }
-                        if (deletedOriginalIndex != -1) {
-                            // 元の位置よりも後ろにある最初のチェック済み曲を探す
-                            currentList.firstOrNull { it.index > deletedOriginalIndex }
-                                ?: currentList.first()
-                        } else {
-                            currentList.first()
-                        }
-                    }
-                    nowMusic = nextItem.path
+                val nextSong = getNextSong(nowMusic, musicPlayList, allFiles)
+                if (nextSong != null) {
+                    nowMusic = nextSong
                 }
             }
         }
@@ -284,7 +343,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.weight(1f).padding(horizontal = 5.dp),
                             value = (PlayerController.volume * 100).roundToInt().div(100f),
                             onValueChange = {
-                                PlayerController.volume = (it * 100).roundToInt().div(100f)
+                                val newVol = (it * 100).roundToInt().div(100f)
+                                PlayerController.volume = newVol
+                                folderStorage.saveVolume(newVol)
                             },
                             thumb = {
                                 Box(
@@ -329,15 +390,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.padding(23.dp).fillMaxHeight().aspectRatio(1f),
                             contentPadding = PaddingValues(0.dp),
                             onClick = {
-                                if (musicPlayList.isNotEmpty()) {
-                                    val currentIndex =
-                                        musicPlayList.indexOfFirst { it.path == nowMusic }
-                                    val prevIndex = if (currentIndex > 0) {
-                                        currentIndex - 1
-                                    } else {
-                                        musicPlayList.size - 1
-                                    }
-                                    nowMusic = musicPlayList[prevIndex].path
+                                val allFiles = mediaFiles?.allFiles ?: emptyList()
+                                val prevSong = getPrevSong(nowMusic, musicPlayList, allFiles)
+                                if (prevSong != null) {
+                                    nowMusic = prevSong
                                 }
                             }) {
                             Icon(
@@ -352,7 +408,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //start stop
                         Button(
                             onClick = {
-                                if (PlayerController.isPlaying) {
+                                if (nowMusic.isEmpty() && musicPlayList.isNotEmpty()) {
+                                    nowMusic = musicPlayList.first().path
+                                } else if (PlayerController.isPlaying) {
                                     PlayerController.pause()
                                 } else {
                                     PlayerController.play()
@@ -383,15 +441,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.padding(23.dp).fillMaxHeight().aspectRatio(1f),
                             contentPadding = PaddingValues(0.dp),
                             onClick = {
-                                if (musicPlayList.isNotEmpty()) {
-                                    val currentIndex =
-                                        musicPlayList.indexOfFirst { it.path == nowMusic }
-                                    val nextIndex = if (currentIndex != -1) {
-                                        (currentIndex + 1) % musicPlayList.size
-                                    } else {
-                                        0
-                                    }
-                                    nowMusic = musicPlayList[nextIndex].path
+                                val allFiles = mediaFiles?.allFiles ?: emptyList()
+                                val nextSong = getNextSong(nowMusic, musicPlayList, allFiles)
+                                if (nextSong != null) {
+                                    nowMusic = nextSong
                                 }
                             }) {
                             Icon(
@@ -423,7 +476,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.size(55.dp),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor =     if (isLoop) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer
+                                containerColor = if (isLoop) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer
 
                             )
                         ) {
@@ -438,8 +491,14 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //home
                         Button(
                             onClick = {
-                                PlayerController.stop()
-                                backHome()
+                                scope.launch {
+                                    mediaFiles?.let { profile ->
+                                        println(profile)
+                                        saveProfileToPath(musicsUrl, profile)
+                                    }
+                                    PlayerController.stop()
+                                    backHome()
+                                }
                             },
                             shape = CircleShape,
                             modifier = Modifier.size(55.dp),
@@ -495,25 +554,17 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                     onItemCheckedChange = { _, item, isChecked ->
                                         item.isCheck = isChecked
                                         val allFiles = mediaFiles.allFiles
-                                        val absoluteIndex =
-                                            allFiles.indexOfFirst { file -> file.path == item.path }
+                                        val checkedFiles = allFiles.filter { it.isCheck }
+                                        val effectiveList = if (checkedFiles.isNotEmpty()) checkedFiles else allFiles
 
-                                        if (isChecked) {
-                                            val newItem = PlayListItem(
-                                                index = if (absoluteIndex != -1) absoluteIndex else 0,
-                                                name = item.name,
-                                                path = item.path
+                                        musicPlayList = effectiveList.mapIndexed { idx, file ->
+                                            val absIndex = allFiles.indexOfFirst { f -> f.path == file.path }
+                                            PlayListItem(
+                                                index = if (absIndex != -1) absIndex else idx,
+                                                name = file.name,
+                                                path = file.path
                                             )
-                                            if (musicPlayList.none { playItem -> playItem.path == item.path }) {
-                                                musicPlayList =
-                                                    (musicPlayList + newItem).sortedBy { playItem -> playItem.index }
-                                            }
-                                        } else {
-                                            musicPlayList =
-                                                musicPlayList.filterNot { playItem -> playItem.path == item.path }
-                                        }
-
-                                        println(musicPlayList)
+                                        }.sortedBy { it.index }
                                     },
                                     ChengeMusic = { url -> nowMusic = url },
                                     MusicList = { it -> isOpenMusics = it }
@@ -579,7 +630,7 @@ fun CreateList(
 
                 ) {
                     Row(
-                        modifier = Modifier.fillMaxSize().padding(3.dp)
+                        modifier = Modifier.fillMaxSize().padding(3.dp).background(color = if (it.isCheck)  MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.background)
                             .clip(RoundedCornerShape(2.dp)).clickable(
                                 interactionSource = remember { MutableInteractionSource() },
 
@@ -620,6 +671,7 @@ fun CreateList(
             }
 
             if (it.isDirectory) {
+                println(it.isOpen)
                 Row(
                     modifier = Modifier.fillMaxWidth().height(50.dp)
 
@@ -639,6 +691,22 @@ fun CreateList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
+                        val rotation by animateFloatAsState(
+                            targetValue = if (it.isOpen) 0f else -90f,
+                            animationSpec = tween(
+                                durationMillis = 300,
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "iconRotation"
+                        )
+
+                        Icon(
+                            imageVector = Icons.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.rotate(rotation).padding(8.dp).fillMaxHeight(),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+
                         Text(
                             text = it.name,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -648,23 +716,28 @@ fun CreateList(
                     }
 
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-
+                AnimatedVisibility(
+                    visible = it.isOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-
-                    VerticalDivider(
-                        modifier = Modifier.fillMaxHeight().padding(3.dp)
-                            .padding(horizontal = 14.dp), thickness = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
+                    val color = MaterialTheme.colorScheme.onPrimary
 
                     Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                val x = 20.dp.toPx()
+                                val verticalInset = 0.dp.toPx()
 
-                        modifier = Modifier.fillMaxSize()
-
+                                drawLine(
+                                    color = color,
+                                    start = Offset(x, verticalInset),
+                                    end = Offset(x, size.height - verticalInset),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                            }
+                            .padding(start = 30.dp)
                     ) {
                         read(it.items)
                     }
@@ -677,10 +750,10 @@ fun CreateList(
     }
 
     Column(
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().padding(top = 55.dp)
     ) {
         read(item)
     }
-
-
 }
+
+

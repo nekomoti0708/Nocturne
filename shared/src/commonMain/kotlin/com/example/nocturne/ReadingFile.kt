@@ -14,23 +14,41 @@ import io.github.vinceglb.filekit.name
 import io.github.vinceglb.filekit.path
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 
+@Serializable
 enum class ItemType {
     FILE,
     FOLDER
 }
 
+@Serializable
 data class MediaItem(
     val name: String,
     val path: String,
     val type: ItemType,
-    val file: PlatformFile? = null,
+    @Transient val file: PlatformFile? = null,
     val items: List<MediaItem> = emptyList(),
-    val initialIsOpen: Boolean = false,
-    val initialIsLoop: Boolean = false
+    var initialIsOpen: Boolean = false,
+    var initialIsLoop: Boolean = false,
 ) {
-    var isOpen by mutableStateOf(initialIsOpen)
-    var isCheck by mutableStateOf(initialIsLoop)
+    @Transient private var isOpenState = mutableStateOf(initialIsOpen)
+    @Transient private var isCheckState = mutableStateOf(initialIsLoop)
+
+    var isOpen: Boolean
+        get() = isOpenState.value
+        set(value) {
+            isOpenState.value = value
+            initialIsOpen = value
+        }
+
+    var isCheck: Boolean
+        get() = isCheckState.value
+        set(value) {
+            isCheckState.value = value
+            initialIsLoop = value
+        }
 
     val isDirectory: Boolean get() = type == ItemType.FOLDER
     val isFile: Boolean get() = type == ItemType.FILE
@@ -39,6 +57,7 @@ data class MediaItem(
         get() = if (isFile) listOf(this) else items.flatMap { it.allFiles }
 }
 
+@Serializable
 data class MusicMediaList(
     val name: String,
     val items: List<MediaItem> = emptyList(),
@@ -58,7 +77,11 @@ fun rememberMusicMediaList(musicsUrl: String): MusicMediaList? {
     LaunchedEffect(musicsUrl) {
         if (musicsUrl.isNotEmpty()) {
             mediaFiles = withContext(Dispatchers.IO) {
-                scanDirectory(PlatformFile(musicsUrl))
+                try {
+                    loadProfileFromPath(musicsUrl, "Nocturne.json")
+                } catch (_: Exception) {
+                    null
+                } ?: scanDirectory(PlatformFile(musicsUrl))
             }
         }
     }
