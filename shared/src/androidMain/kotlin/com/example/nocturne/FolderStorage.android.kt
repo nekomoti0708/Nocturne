@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 class AndroidFolderStorage(private val context: Context) : FolderStorage {
     private val PREF_NAME = "folder_storage"
     private val KEY_FOLDERS = "saved_folders"
+    private val KEY_VOLUME = "saved_volume"
 
     override fun getFolders(): List<FolderInfo> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -55,6 +56,17 @@ class AndroidFolderStorage(private val context: Context) : FolderStorage {
         prefs.edit().putString(KEY_FOLDERS, raw).apply()
 
         return trimmed
+    }
+
+    override fun getVolume(): Float {
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        return prefs.getFloat(KEY_VOLUME, 1.0f)
+    }
+
+    override fun saveVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putFloat(KEY_VOLUME, clamped).apply()
     }
 }
 

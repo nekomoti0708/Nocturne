@@ -10,6 +10,8 @@ data class FolderInfo(
 interface FolderStorage {
     fun getFolders(): List<FolderInfo>
     fun saveFolder(uriString: String, name: String? = null): List<FolderInfo>
+    fun getVolume(): Float
+    fun saveVolume(volume: Float)
 }
 
 @Composable
