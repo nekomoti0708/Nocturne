@@ -50,9 +50,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,12 +70,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.icons.Back
+import com.example.nocturne.icons.Eq
 import com.example.nocturne.icons.Folder
 import com.example.nocturne.icons.Home
 import com.example.nocturne.icons.Icons
 import com.example.nocturne.icons.Loop
 import com.example.nocturne.icons.MusicIcon
 import com.example.nocturne.icons.Next
+import com.example.nocturne.icons.Settings
 import com.example.nocturne.icons.Start
 import com.example.nocturne.icons.Stop
 import com.materialkolor.material3.DynamicMaterialTheme
@@ -180,9 +185,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             val allFiles = profile.allFiles
             val checkedFiles = allFiles.filter { it.isCheck }
-            val effectiveList = if (checkedFiles.isNotEmpty()) checkedFiles else allFiles
 
-            musicPlayList = effectiveList.mapIndexed { idx, file ->
+            musicPlayList = checkedFiles.mapIndexed { idx, file ->
                 val absIndex = allFiles.indexOfFirst { f -> f.path == file.path }
                 PlayListItem(
                     index = if (absIndex != -1) absIndex else idx,
@@ -199,7 +203,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
             if (isLoop) {
                 PlayerController.seekTo(0L)
                 PlayerController.play()
-            } else {
+            } else if (musicPlayList.isNotEmpty()) {
                 val allFiles = mediaFiles?.allFiles ?: emptyList()
                 val nextSong = getNextSong(nowMusic, musicPlayList, allFiles)
                 if (nextSong != null) {
@@ -413,6 +417,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 } else if (PlayerController.isPlaying) {
                                     PlayerController.pause()
                                 } else {
+
+                                    if(PlayerController.isEnded){
+                                        PlayerController.seekTo(0L)
+                                    }
+
                                     PlayerController.play()
                                 }
                             },
@@ -488,6 +497,46 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             )
                         }
 
+                        //Audio
+                        Button(
+                            onClick = {
+
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.size(55.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Eq,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        //Settings
+                        Button(
+                            onClick = {
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.size(55.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+
                         //home
                         Button(
                             onClick = {
@@ -555,9 +604,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                         item.isCheck = isChecked
                                         val allFiles = mediaFiles.allFiles
                                         val checkedFiles = allFiles.filter { it.isCheck }
-                                        val effectiveList = if (checkedFiles.isNotEmpty()) checkedFiles else allFiles
 
-                                        musicPlayList = effectiveList.mapIndexed { idx, file ->
+                                        musicPlayList = checkedFiles.mapIndexed { idx, file ->
                                             val absIndex = allFiles.indexOfFirst { f -> f.path == file.path }
                                             PlayListItem(
                                                 index = if (absIndex != -1) absIndex else idx,
@@ -615,7 +663,11 @@ fun CreateList(
     ChengeMusic: (String) -> Unit,
     MusicList: (Boolean) -> Unit
 ) {
-    val item = mediaList.items
+    val displayItems by produceState(initialValue = mediaList.items, key1 = mediaList) {
+        value = withContext(Dispatchers.Default) {
+            mediaList.items
+        }
+    }
     var fileCounter = 0
 
     @Composable
@@ -752,7 +804,7 @@ fun CreateList(
     Column(
         modifier = Modifier.fillMaxWidth().padding(top = 55.dp)
     ) {
-        read(item)
+        read(displayItems)
     }
 }
 
