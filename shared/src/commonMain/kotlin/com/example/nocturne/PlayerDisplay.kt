@@ -1,8 +1,18 @@
 package com.example.nocturne
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.ui.draw.rotate
+import com.example.nocturne.icons.Folder
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -631,10 +641,8 @@ fun CreateList(
 
             if (it.isDirectory) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
                 ) {
-
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
                             .clip(RoundedCornerShape(2.dp))
@@ -652,6 +660,22 @@ fun CreateList(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
+                        val rotation by animateFloatAsState(
+                            targetValue = if (it.isOpen) 0f else -90f,
+                            animationSpec = tween(
+                                durationMillis = 300,
+                                easing = FastOutSlowInEasing
+                            ),
+                            label = "iconRotation"
+                        )
+
+                        Icon(
+                            imageVector = Icons.Folder,
+                            contentDescription = null,
+                            modifier = Modifier.rotate(rotation).padding(8.dp).fillMaxHeight(),
+                            tint = MaterialTheme.colorScheme.onSurface
+                        )
+
                         Text(
                             text = it.name,
                             color = MaterialTheme.colorScheme.onBackground,
@@ -659,29 +683,30 @@ fun CreateList(
                             maxLines = 1
                         )
                     }
-
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
 
+                AnimatedVisibility(
+                    visible = it.isOpen,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
                 ) {
-
-                    VerticalDivider(
-                        modifier = Modifier.fillMaxHeight().padding(3.dp)
-                            .padding(horizontal = 14.dp), thickness = 2.dp,
-                        color = MaterialTheme.colorScheme.onPrimary
-                    )
-
-                    Column(
-
-                        modifier = Modifier.fillMaxSize()
-
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        read(it.items)
-                    }
+                        VerticalDivider(
+                            modifier = Modifier.fillMaxHeight().padding(3.dp)
+                                .padding(horizontal = 14.dp), thickness = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
 
+                        Column(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            read(it.items)
+                        }
+                    }
                 }
             }
         }
