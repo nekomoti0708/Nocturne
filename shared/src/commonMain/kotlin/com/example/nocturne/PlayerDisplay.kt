@@ -11,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,21 +47,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -81,6 +80,7 @@ import com.example.nocturne.icons.Next
 import com.example.nocturne.icons.Start
 import com.example.nocturne.icons.Stop
 import com.materialkolor.material3.DynamicMaterialTheme
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 data class PlayListItem(
@@ -118,6 +118,7 @@ expect object PlayerController {
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     val mediaFiles = rememberMusicMediaList(musicsUrl)
+    val scope = rememberCoroutineScope()
 
     // musics
     var isOpenMusics by remember { mutableStateOf(false) }
@@ -130,6 +131,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     var musicPlayList by remember {
         mutableStateOf(listOf<PlayListItem>())
+    }
+
+    // mediaFilesが更新（マージ含む）された時にJSONを自動保存
+    LaunchedEffect(mediaFiles) {
+        mediaFiles?.let { profile ->
+            saveProfileToPath(musicsUrl, profile)
+        }
     }
 
     // 再生完了時の処理 (ループおよびプレイリストの次の曲へ送り)
@@ -454,8 +462,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //home
                         Button(
                             onClick = {
-                                PlayerController.stop()
-                                backHome()
+                                scope.launch {
+                                    mediaFiles?.let { profile ->
+                                        saveProfileToPath(musicsUrl, profile)
+                                    }
+                                    PlayerController.stop()
+                                    backHome()
+                                }
                             },
                             shape = CircleShape,
                             modifier = Modifier.size(55.dp),
@@ -470,118 +483,119 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 modifier = Modifier.fillMaxSize().padding(10.dp),
                                 tint = MaterialTheme.colorScheme.onSurface
                             )
+
                         }
                     }
                 }
-            }
-            BoxWithConstraints(
-                modifier = Modifier.fillMaxSize()
-            ) {
-                val targetY =
-                    if (isOpenMusics) if (onMusicListHandle) pointer.y else 0.dp else -(maxHeight * 0.726f) + pointer.y
-                val offsetY by animateDpAsState(
-                    targetValue = targetY, animationSpec = if (tap) {
-                        spring(stiffness = Spring.StiffnessHigh)
-                    } else {
-                        spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
-                    }
-                )
-
-                Column(
-                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
-                        .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
-                        .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
-                        .background(color = MaterialTheme.colorScheme.surfaceContainer)
+                BoxWithConstraints(
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    LazyColumn(
-                        modifier = Modifier.fillMaxSize().weight(1f)
-                            .background(color = MaterialTheme.colorScheme.background).border(
-                                3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
+                    val targetY =
+                        if (isOpenMusics) if (onMusicListHandle) pointer.y else 0.dp else -(maxHeight * 0.726f) + pointer.y
+                    val offsetY by animateDpAsState(
+                        targetValue = targetY, animationSpec = if (tap) {
+                            spring(stiffness = Spring.StiffnessHigh)
+                        } else {
+                            spring(
+                                dampingRatio = Spring.DampingRatioNoBouncy,
+                                stiffness = Spring.StiffnessMediumLow
                             )
-                    ) {
-
-                        item {
-
-                            mediaFiles?.let {
-                                CreateList(
-                                    it,
-                                    onItemCheckedChange = { _, item, isChecked ->
-                                        item.isCheck = isChecked
-                                        val allFiles = mediaFiles.allFiles
-                                        val absoluteIndex =
-                                            allFiles.indexOfFirst { file -> file.path == item.path }
-
-                                        if (isChecked) {
-                                            val newItem = PlayListItem(
-                                                index = if (absoluteIndex != -1) absoluteIndex else 0,
-                                                name = item.name,
-                                                path = item.path
-                                            )
-                                            if (musicPlayList.none { playItem -> playItem.path == item.path }) {
-                                                musicPlayList =
-                                                    (musicPlayList + newItem).sortedBy { playItem -> playItem.index }
-                                            }
-                                        } else {
-                                            musicPlayList =
-                                                musicPlayList.filterNot { playItem -> playItem.path == item.path }
-                                        }
-
-                                        println(musicPlayList)
-                                    },
-                                    ChengeMusic = { url -> nowMusic = url },
-                                    MusicList = { it -> isOpenMusics = it },
-                                    onFileLongClick = { item ->
-                                        isDrag = true
-                                        dragItem = item
-                                    },
-                                    onFileLongClickEnd = { _ ->
-                                        isDrag = false
-                                        dragItem = null
-                                    },
-                                    onDirectoryLongClick = { item ->
-                                        isDrag = true
-                                        dragItem = item
-                                    },
-                                    onDirectoryLongClickEnd = { _ ->
-                                        isDrag = false
-                                        dragItem = null
-                                    }
-                                )
-                                println(isDrag)
-                                println(dragItem?.name)
-                            }
                         }
-
-
-                    }
+                    )
 
                     Column(
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
-                            .background(color = MaterialTheme.colorScheme.surfaceVariant)
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown()
-                                    onMusicListHandle = true
-                                }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                        modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
+                            .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
+                            .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
+                            .background(color = MaterialTheme.colorScheme.surfaceContainer)
                     ) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-
-                        Canvas(
-                            modifier = Modifier.fillMaxSize()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize().weight(1f)
+                                .background(color = MaterialTheme.colorScheme.background).border(
+                                    3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
+                                )
                         ) {
-                            drawLine(
-                                color = primaryColor,
-                                start = Offset(size.width / 2 - 30.dp.toPx(), size.height / 2),
-                                end = Offset(size.width / 2 + 30.dp.toPx(), size.height / 2),
-                                strokeWidth = 8.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+
+                            item {
+
+                                mediaFiles?.let {
+                                    CreateList(
+                                        it,
+                                        onItemCheckedChange = { _, item, isChecked ->
+                                            item.isCheck = isChecked
+                                            val allFiles = mediaFiles.allFiles
+                                            val absoluteIndex =
+                                                allFiles.indexOfFirst { file -> file.path == item.path }
+
+                                            if (isChecked) {
+                                                val newItem = PlayListItem(
+                                                    index = if (absoluteIndex != -1) absoluteIndex else 0,
+                                                    name = item.name,
+                                                    path = item.path
+                                                )
+                                                if (musicPlayList.none { playItem -> playItem.path == item.path }) {
+                                                    musicPlayList =
+                                                        (musicPlayList + newItem).sortedBy { playItem -> playItem.index }
+                                                }
+                                            } else {
+                                                musicPlayList =
+                                                    musicPlayList.filterNot { playItem -> playItem.path == item.path }
+                                            }
+
+                                            println(musicPlayList)
+                                        },
+                                        ChengeMusic = { url -> nowMusic = url },
+                                        MusicList = { it -> isOpenMusics = it },
+                                        onFileLongClick = { item ->
+                                            isDrag = true
+                                            dragItem = item
+                                        },
+                                        onFileLongClickEnd = { _ ->
+                                            isDrag = false
+                                            dragItem = null
+                                        },
+                                        onDirectoryLongClick = { item ->
+                                            isDrag = true
+                                            dragItem = item
+                                        },
+                                        onDirectoryLongClickEnd = { _ ->
+                                            isDrag = false
+                                            dragItem = null
+                                        }
+                                    )
+                                    println(isDrag)
+                                    println(dragItem?.name)
+                                }
+                            }
+
+
+                        }
+
+                        Column(
+                            modifier = Modifier.fillMaxWidth().height(50.dp)
+                                .background(color = MaterialTheme.colorScheme.surfaceVariant)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown()
+                                        onMusicListHandle = true
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            val primaryColor = MaterialTheme.colorScheme.primary
+
+                            Canvas(
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                drawLine(
+                                    color = primaryColor,
+                                    start = Offset(size.width / 2 - 30.dp.toPx(), size.height / 2),
+                                    end = Offset(size.width / 2 + 30.dp.toPx(), size.height / 2),
+                                    strokeWidth = 8.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
                         }
                     }
                 }
@@ -648,7 +662,11 @@ fun CreateList(
                                                     onFileLongClickEnd?.invoke(currentItem)
                                                 }
                                             } else {
-                                                interactionSource.emit(PressInteraction.Cancel(press))
+                                                interactionSource.emit(
+                                                    PressInteraction.Cancel(
+                                                        press
+                                                    )
+                                                )
                                                 isLongPressingFile = false
                                             }
                                         } catch (_: Exception) {
@@ -743,7 +761,11 @@ fun CreateList(
                                                     onDirectoryLongClickEnd?.invoke(currentItem)
                                                 }
                                             } else {
-                                                interactionSource.emit(PressInteraction.Cancel(press))
+                                                interactionSource.emit(
+                                                    PressInteraction.Cancel(
+                                                        press
+                                                    )
+                                                )
                                                 isLongPressingDirectory = false
                                             }
                                         } catch (_: Exception) {

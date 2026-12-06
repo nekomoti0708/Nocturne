@@ -92,13 +92,15 @@ fun rememberMusicMediaList(musicsUrl: String): MusicMediaList? {
                         val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
                         val mergedProfile = mergeMediaList(loadedProfile, scannedProfile)
                         mediaFiles = mergedProfile
+                        saveProfileToPath(musicsUrl, mergedProfile)
                     } catch (_: Exception) {
                         // スキャン失敗時はJSONから読み込んだデータを保持
                     }
                 } else {
-                    // JSONが存在しない場合は初回スキャンを実行
+                    // JSONが存在しない場合は初回スキャンを実行して保存
                     val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
                     mediaFiles = scannedProfile
+                    saveProfileToPath(musicsUrl, scannedProfile)
                 }
             }
         }
