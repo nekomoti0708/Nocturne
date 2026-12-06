@@ -11,22 +11,21 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.draw.rotate
-import com.example.nocturne.icons.Folder
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -56,21 +55,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.VerticalAlignmentLine
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.icons.Back
+import com.example.nocturne.icons.Folder
 import com.example.nocturne.icons.Home
 import com.example.nocturne.icons.Icons
 import com.example.nocturne.icons.Loop
@@ -122,6 +124,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var onMusicListHandle by remember { mutableStateOf(false) }
     var nowMusic by remember { mutableStateOf("") }
     var isLoop by remember { mutableStateOf(false) }
+
+    var isDrag by remember { mutableStateOf(false) }
+    var dragItem by remember { mutableStateOf<MediaItem?>(null) }
 
     var musicPlayList by remember {
         mutableStateOf(listOf<PlayListItem>())
@@ -434,7 +439,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.size(55.dp),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor =     if (isLoop) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer
+                                containerColor = if (isLoop) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.surfaceContainer
 
                             )
                         ) {
@@ -527,8 +532,26 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                         println(musicPlayList)
                                     },
                                     ChengeMusic = { url -> nowMusic = url },
-                                    MusicList = { it -> isOpenMusics = it }
+                                    MusicList = { it -> isOpenMusics = it },
+                                    onFileLongClick = { item ->
+                                        isDrag = true
+                                        dragItem = item
+                                    },
+                                    onFileLongClickEnd = { _ ->
+                                        isDrag = false
+                                        dragItem = null
+                                    },
+                                    onDirectoryLongClick = { item ->
+                                        isDrag = true
+                                        dragItem = item
+                                    },
+                                    onDirectoryLongClickEnd = { _ ->
+                                        isDrag = false
+                                        dragItem = null
+                                    }
                                 )
+                                println(isDrag)
+                                println(dragItem?.name)
                             }
                         }
 
@@ -576,38 +599,87 @@ fun CreateList(
     MusicList: (Boolean) -> Unit,
     onFileClick: ((MediaItem) -> Unit)? = null,
     onFileLongClick: ((MediaItem) -> Unit)? = null,
+    onFileLongClickEnd: ((MediaItem) -> Unit)? = null,
     onDirectoryClick: ((MediaItem) -> Unit)? = null,
-    onDirectoryLongClick: ((MediaItem) -> Unit)? = null
+    onDirectoryLongClick: ((MediaItem) -> Unit)? = null,
+    onDirectoryLongClickEnd: ((MediaItem) -> Unit)? = null
 ) {
     val item = mediaList.items
     var fileCounter = 0
 
     @Composable
     fun read(itemList: List<MediaItem>) {
-        itemList.forEach { it ->
+        itemList.forEach { itemNode ->
+            val currentItem by rememberUpdatedState(itemNode)
 
-            if (it.isFile) {
+            if (currentItem.isFile) {
                 val currentIndex = fileCounter++
+                var isLongPressingFile by remember { mutableStateOf(false) }
+                val interactionSource = remember { MutableInteractionSource() }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
 
                 ) {
+                    var isHovered by remember { mutableStateOf(false) }
+
+
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = MaterialTheme.colorScheme.primary),
-                                onClick = {
-                                    ChengeMusic(it.path)
-                                    MusicList(false)
-                                    onFileClick?.invoke(it)
-                                },
-                                onLongClick = {
-                                    onFileLongClick?.invoke(it)
+                            .indication(
+                                interactionSource,
+                                ripple(color = MaterialTheme.colorScheme.primary)
+                            ).pointerInput(currentItem.path) {
+                                detectTapGestures(
+                                    onPress = { offset ->
+                                        val press = PressInteraction.Press(offset)
+                                        interactionSource.emit(press)
+                                        try {
+                                            val released = tryAwaitRelease()
+                                            if (released) {
+                                                interactionSource.emit(
+                                                    PressInteraction.Release(
+                                                        press
+                                                    )
+                                                )
+                                                if (isLongPressingFile) {
+                                                    isLongPressingFile = false
+                                                    onFileLongClickEnd?.invoke(currentItem)
+                                                }
+                                            } else {
+                                                interactionSource.emit(PressInteraction.Cancel(press))
+                                                isLongPressingFile = false
+                                            }
+                                        } catch (_: Exception) {
+                                            interactionSource.emit(PressInteraction.Cancel(press))
+                                            isLongPressingFile = false
+                                        }
+                                    },
+                                    onTap = { _ ->
+                                        ChengeMusic(currentItem.path)
+                                        MusicList(false)
+                                        onFileClick?.invoke(currentItem)
+                                    },
+                                    onLongPress = { _ ->
+                                        isLongPressingFile = true
+                                        onFileLongClick?.invoke(currentItem)
+                                    },
+
+                                    )
+                            }
+                            .pointerInput(Unit) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+
+                                        when (event.type) {
+                                            PointerEventType.Enter -> isHovered = true
+                                            PointerEventType.Exit -> isHovered = false
+                                        }
+                                    }
                                 }
-                            ).padding(4.dp),
+                            }.padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
@@ -618,7 +690,7 @@ fun CreateList(
                             tint = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = it.name,
+                            text = currentItem.name,
                             color = MaterialTheme.colorScheme.onBackground,
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1,
@@ -627,9 +699,9 @@ fun CreateList(
                                 .padding(horizontal = 4.dp)
                         )
                         Checkbox(
-                            checked = it.isCheck,
+                            checked = currentItem.isCheck,
                             onCheckedChange = { isChecked ->
-                                onItemCheckedChange(currentIndex, it, isChecked)
+                                onItemCheckedChange(currentIndex, currentItem, isChecked)
                             },
                             enabled = true
                         )
@@ -639,29 +711,61 @@ fun CreateList(
 
             }
 
-            if (it.isDirectory) {
+            if (currentItem.isDirectory) {
+                var isLongPressingDirectory by remember { mutableStateOf(false) }
+                val interactionSource = remember { MutableInteractionSource() }
+
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
                             .clip(RoundedCornerShape(2.dp))
-                            .combinedClickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = ripple(color = MaterialTheme.colorScheme.primary),
-                                onClick = {
-                                    it.isOpen = !it.isOpen
-                                    onDirectoryClick?.invoke(it)
-                                },
-                                onLongClick = {
-                                    onDirectoryLongClick?.invoke(it)
-                                }
-                            ).padding(4.dp),
+                            .indication(
+                                interactionSource,
+                                ripple(color = MaterialTheme.colorScheme.primary)
+                            )
+                            .pointerInput(currentItem.path) {
+                                detectTapGestures(
+                                    onPress = { offset ->
+                                        val press = PressInteraction.Press(offset)
+                                        interactionSource.emit(press)
+                                        try {
+                                            val released = tryAwaitRelease()
+                                            if (released) {
+                                                interactionSource.emit(
+                                                    PressInteraction.Release(
+                                                        press
+                                                    )
+                                                )
+                                                if (isLongPressingDirectory) {
+                                                    isLongPressingDirectory = false
+                                                    onDirectoryLongClickEnd?.invoke(currentItem)
+                                                }
+                                            } else {
+                                                interactionSource.emit(PressInteraction.Cancel(press))
+                                                isLongPressingDirectory = false
+                                            }
+                                        } catch (_: Exception) {
+                                            interactionSource.emit(PressInteraction.Cancel(press))
+                                            isLongPressingDirectory = false
+                                        }
+                                    },
+                                    onTap = { _ ->
+                                        currentItem.isOpen = !currentItem.isOpen
+                                        onDirectoryClick?.invoke(currentItem)
+                                    },
+                                    onLongPress = { _ ->
+                                        isLongPressingDirectory = true
+                                        onDirectoryLongClick?.invoke(currentItem)
+                                    }
+                                )
+                            }.padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
                         val rotation by animateFloatAsState(
-                            targetValue = if (it.isOpen) 0f else -90f,
+                            targetValue = if (currentItem.isOpen) 0f else -90f,
                             animationSpec = tween(
                                 durationMillis = 300,
                                 easing = FastOutSlowInEasing
@@ -672,12 +776,12 @@ fun CreateList(
                         Icon(
                             imageVector = Icons.Folder,
                             contentDescription = null,
-                            modifier = Modifier.rotate(rotation).padding(8.dp).fillMaxHeight(),
+                            modifier = Modifier.rotate(rotation).padding(3.dp).fillMaxHeight(),
                             tint = MaterialTheme.colorScheme.onSurface
                         )
 
                         Text(
-                            text = it.name,
+                            text = currentItem.name,
                             color = MaterialTheme.colorScheme.onBackground,
                             overflow = TextOverflow.Ellipsis,
                             maxLines = 1
@@ -686,32 +790,31 @@ fun CreateList(
                 }
 
                 AnimatedVisibility(
-                    visible = it.isOpen,
+                    visible = currentItem.isOpen,
                     enter = expandVertically() + fadeIn(),
                     exit = shrinkVertically() + fadeOut()
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        VerticalDivider(
-                            modifier = Modifier.fillMaxHeight().padding(3.dp)
-                                .padding(horizontal = 14.dp), thickness = 2.dp,
-                            color = MaterialTheme.colorScheme.onPrimary
-                        )
+                    val lineColor = MaterialTheme.colorScheme.onPrimary
 
-                        Column(
-                            modifier = Modifier.fillMaxSize()
-                        ) {
-                            read(it.items)
-                        }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .drawBehind {
+                                val lineX = 14.dp.toPx()
+                                drawLine(
+                                    color = lineColor,
+                                    start = Offset(lineX, 0f),
+                                    end = Offset(lineX, size.height),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                            }
+                            .padding(start = 28.dp)
+                    ) {
+                        read(currentItem.items)
                     }
                 }
             }
         }
-
-
     }
 
     Column(

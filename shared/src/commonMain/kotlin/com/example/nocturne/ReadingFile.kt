@@ -76,17 +76,74 @@ fun rememberMusicMediaList(musicsUrl: String): MusicMediaList? {
 
     LaunchedEffect(musicsUrl) {
         if (musicsUrl.isNotEmpty()) {
-            mediaFiles = withContext(Dispatchers.IO) {
-                try {
+            withContext(Dispatchers.IO) {
+                // 1. まず JSON から読み込み（即座にUIへ反映）
+                val loadedProfile = try {
                     loadProfileFromPath(musicsUrl, "Nocturne.json")
                 } catch (_: Exception) {
                     null
-                } ?: scanDirectory(PlatformFile(musicsUrl))
+                }
+
+                if (loadedProfile != null) {
+                    mediaFiles = loadedProfile
+
+                    // 2. バックグラウンド（別スレッド）でフォルダをスキャンし新ファイルを探してマージ
+                    try {
+                        val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
+                        val mergedProfile = mergeMediaList(loadedProfile, scannedProfile)
+                        mediaFiles = mergedProfile
+                    } catch (_: Exception) {
+                        // スキャン失敗時はJSONから読み込んだデータを保持
+                    }
+                } else {
+                    // JSONが存在しない場合は初回スキャンを実行
+                    val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
+                    mediaFiles = scannedProfile
+                }
             }
         }
     }
 
     return mediaFiles
+}
+
+fun mergeMediaList(
+    existing: MusicMediaList,
+    scanned: MusicMediaList
+): MusicMediaList {
+    // 既存のすべてのファイル・フォルダを path で検索できるようにマップ化（再帰的）
+    val existingMap = mutableMapOf<String, MediaItem>()
+    fun collectItems(list: List<MediaItem>) {
+        for (item in list) {
+            existingMap[item.path] = item
+            if (item.isDirectory) {
+                collectItems(item.items)
+            }
+        }
+    }
+    collectItems(existing.items)
+
+    fun mergeItems(scannedItems: List<MediaItem>): List<MediaItem> {
+        return scannedItems.map { scannedItem ->
+            val found = existingMap[scannedItem.path]
+            if (scannedItem.isFile) {
+                found ?: scannedItem
+            } else {
+                val mergedSubItems = mergeItems(scannedItem.items)
+                if (found != null) {
+                    found.copy(items = mergedSubItems).apply {
+                        isOpen = found.isOpen
+                        isCheck = found.isCheck
+                    }
+                } else {
+                    scannedItem.copy(items = mergedSubItems)
+                }
+            }
+        }
+    }
+
+    val mergedItems = mergeItems(scanned.items)
+    return existing.copy(items = mergedItems)
 }
 
 suspend fun scanDirectory(
