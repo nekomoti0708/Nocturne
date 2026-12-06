@@ -7,6 +7,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -562,7 +563,11 @@ fun CreateList(
     mediaList: MusicMediaList,
     onItemCheckedChange: (currentIndex: Int, item: MediaItem, isChecked: Boolean) -> Unit,
     ChengeMusic: (String) -> Unit,
-    MusicList: (Boolean) -> Unit
+    MusicList: (Boolean) -> Unit,
+    onFileClick: ((MediaItem) -> Unit)? = null,
+    onFileLongClick: ((MediaItem) -> Unit)? = null,
+    onDirectoryClick: ((MediaItem) -> Unit)? = null,
+    onDirectoryLongClick: ((MediaItem) -> Unit)? = null
 ) {
     val item = mediaList.items
     var fileCounter = 0
@@ -580,14 +585,19 @@ fun CreateList(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
-                            .clip(RoundedCornerShape(2.dp)).clickable(
+                            .clip(RoundedCornerShape(2.dp))
+                            .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
-
-                                indication = ripple(color = MaterialTheme.colorScheme.primary)
-                            ) {
-                                ChengeMusic(it.path)
-                                MusicList(false)
-                            }.padding(4.dp),
+                                indication = ripple(color = MaterialTheme.colorScheme.primary),
+                                onClick = {
+                                    ChengeMusic(it.path)
+                                    MusicList(false)
+                                    onFileClick?.invoke(it)
+                                },
+                                onLongClick = {
+                                    onFileLongClick?.invoke(it)
+                                }
+                            ).padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
@@ -627,15 +637,18 @@ fun CreateList(
 
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
-                            .clip(RoundedCornerShape(2.dp)).clickable(
+                            .clip(RoundedCornerShape(2.dp))
+                            .combinedClickable(
                                 interactionSource = remember { MutableInteractionSource() },
-
-                                indication = ripple(color = MaterialTheme.colorScheme.primary)
-                            ) {
-
-                                it.isOpen = !it.isOpen
-
-                            }.padding(4.dp),
+                                indication = ripple(color = MaterialTheme.colorScheme.primary),
+                                onClick = {
+                                    it.isOpen = !it.isOpen
+                                    onDirectoryClick?.invoke(it)
+                                },
+                                onLongClick = {
+                                    onDirectoryLongClick?.invoke(it)
+                                }
+                            ).padding(4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Start
                     ) {
