@@ -51,6 +51,8 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,8 +66,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -114,11 +119,44 @@ expect object PlayerController {
 }
 
 
+fun findDropPosition(
+    dropY: Float,
+    boundsMap: Map<String, ClosedFloatingPointRange<Float>>,
+    allList: List<MediaItem>
+): Pair<String?, String?> {
+    val sortedItems = allList.filter { boundsMap.containsKey(it.path) }
+        .sortedBy { boundsMap[it.path]?.start ?: 0f }
+
+    if (sortedItems.isEmpty()) return Pair(null, null)
+
+    for (i in sortedItems.indices) {
+        val item = sortedItems[i]
+        val range = boundsMap[item.path] ?: continue
+        val middle = (range.start + range.endInclusive) / 2f
+
+        if (dropY < middle) {
+            val before = if (i > 0) sortedItems[i - 1].name else null
+            val after = item.name
+            return Pair(before, after)
+        }
+    }
+
+    val lastItem = sortedItems.last().name
+    return Pair(lastItem, null)
+}
+
+@Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     val mediaFiles = rememberMusicMediaList(musicsUrl)
+    val folderStorage = rememberFolderStorage()
     val scope = rememberCoroutineScope()
+
+    // 保存された音量を初期ロード
+    LaunchedEffect(Unit) {
+        PlayerController.volume = folderStorage.getVolume()
+    }
 
     // musics
     var isOpenMusics by remember { mutableStateOf(false) }
@@ -128,6 +166,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     var isDrag by remember { mutableStateOf(false) }
     var dragItem by remember { mutableStateOf<MediaItem?>(null) }
+    var currentTouchY by remember { mutableFloatStateOf(0f) }
+    val itemBoundsMap = remember { mutableStateMapOf<String, ClosedFloatingPointRange<Float>>() }
 
     var musicPlayList by remember {
         mutableStateOf(listOf<PlayListItem>())
@@ -224,16 +264,22 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             }
                         }
                     }
-                }) {
+                })
+        {
+
             // 画面全体
             Column(
                 Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
-            ) {
+            )
+            {
+
+
                 // メディア再生
                 Box(
                     Modifier.fillMaxWidth().fillMaxHeight(0.67f)
                         .background(MaterialTheme.colorScheme.background)
-                ) {
+                )
+                {
                     val firstFile = remember(mediaFiles) {
                         mediaFiles?.allFiles?.firstOrNull()
                     }
@@ -247,7 +293,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 // 操作盤
                 Column(
                     Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)
-                ) {
+                )
+                {
                     // シークバー
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -308,7 +355,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             modifier = Modifier.weight(1f).padding(horizontal = 5.dp),
                             value = (PlayerController.volume * 100).roundToInt().div(100f),
                             onValueChange = {
-                                PlayerController.volume = (it * 100).roundToInt().div(100f)
+                                val newVol = (it * 100).roundToInt().div(100f)
+                                PlayerController.volume = newVol
+                                folderStorage.saveVolume(newVol)
                             },
                             thumb = {
                                 Box(
@@ -487,115 +536,154 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         }
                     }
                 }
-                BoxWithConstraints(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    val targetY =
-                        if (isOpenMusics) if (onMusicListHandle) pointer.y else 0.dp else -(maxHeight * 0.726f) + pointer.y
-                    val offsetY by animateDpAsState(
-                        targetValue = targetY, animationSpec = if (tap) {
-                            spring(stiffness = Spring.StiffnessHigh)
-                        } else {
-                            spring(
-                                dampingRatio = Spring.DampingRatioNoBouncy,
-                                stiffness = Spring.StiffnessMediumLow
-                            )
-                        }
-                    )
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
-                            .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
-                            .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
-                            .background(color = MaterialTheme.colorScheme.surfaceContainer)
-                    ) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().weight(1f)
-                                .background(color = MaterialTheme.colorScheme.background).border(
-                                    3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
-                                )
-                        ) {
+            }
 
-                            item {
 
-                                mediaFiles?.let {
-                                    CreateList(
-                                        it,
-                                        onItemCheckedChange = { _, item, isChecked ->
-                                            item.isCheck = isChecked
-                                            val allFiles = mediaFiles.allFiles
-                                            val absoluteIndex =
-                                                allFiles.indexOfFirst { file -> file.path == item.path }
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
+            )
+            {
+                val targetY =
+                    if (isOpenMusics) if (onMusicListHandle) pointer.y else 0.dp else -(maxHeight * 0.726f) + pointer.y
+                val offsetY by animateDpAsState(
+                    targetValue = targetY, animationSpec = if (tap) {
+                        spring(stiffness = Spring.StiffnessHigh)
+                    } else {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    }
 
-                                            if (isChecked) {
-                                                val newItem = PlayListItem(
-                                                    index = if (absoluteIndex != -1) absoluteIndex else 0,
-                                                    name = item.name,
-                                                    path = item.path
-                                                )
-                                                if (musicPlayList.none { playItem -> playItem.path == item.path }) {
-                                                    musicPlayList =
-                                                        (musicPlayList + newItem).sortedBy { playItem -> playItem.index }
-                                                }
-                                            } else {
-                                                musicPlayList =
-                                                    musicPlayList.filterNot { playItem -> playItem.path == item.path }
-                                            }
+                )
 
-                                            println(musicPlayList)
-                                        },
-                                        ChengeMusic = { url -> nowMusic = url },
-                                        MusicList = { it -> isOpenMusics = it },
-                                        onFileLongClick = { item ->
-                                            isDrag = true
-                                            dragItem = item
-                                        },
-                                        onFileLongClickEnd = { _ ->
-                                            isDrag = false
-                                            dragItem = null
-                                        },
-                                        onDirectoryLongClick = { item ->
-                                            isDrag = true
-                                            dragItem = item
-                                        },
-                                        onDirectoryLongClickEnd = { _ ->
-                                            isDrag = false
-                                            dragItem = null
+                var sheetTopY by remember { mutableFloatStateOf(0f) }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
+                        .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
+                        .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
+                        .background(color = MaterialTheme.colorScheme.surfaceContainer)
+                        .onGloballyPositioned { sheetTopY = it.positionInWindow().y }
+                        .pointerInput(isDrag) {
+                            if (isDrag) {
+                                awaitPointerEventScope {
+                                    while (isDrag) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull()
+                                        if (change != null) {
+                                            currentTouchY = sheetTopY + change.position.y
                                         }
-                                    )
-                                    println(isDrag)
-                                    println(dragItem?.name)
+                                    }
                                 }
                             }
-
-
                         }
+                ) {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().weight(1f)
+                            .background(color = MaterialTheme.colorScheme.background).border(
+                                3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
+                            )
+                    ) {
 
-                        Column(
-                            modifier = Modifier.fillMaxWidth().height(50.dp)
-                                .background(color = MaterialTheme.colorScheme.surfaceVariant)
-                                .pointerInput(Unit) {
-                                    awaitEachGesture {
-                                        awaitFirstDown()
-                                        onMusicListHandle = true
+                        item {
+
+                            mediaFiles?.let {
+                                CreateList(
+                                    it,
+                                    onItemCheckedChange = { _, item, isChecked ->
+                                        item.isCheck = isChecked
+                                        val allFiles = mediaFiles.allFiles
+                                        val absoluteIndex =
+                                            allFiles.indexOfFirst { file -> file.path == item.path }
+
+                                        if (isChecked) {
+                                            val newItem = PlayListItem(
+                                                index = if (absoluteIndex != -1) absoluteIndex else 0,
+                                                name = item.name,
+                                                path = item.path
+                                            )
+                                            if (musicPlayList.none { playItem -> playItem.path == item.path }) {
+                                                musicPlayList =
+                                                    (musicPlayList + newItem).sortedBy { playItem -> playItem.index }
+                                            }
+                                        } else {
+                                            musicPlayList =
+                                                musicPlayList.filterNot { playItem -> playItem.path == item.path }
+                                        }
+
+                                        println(musicPlayList)
+                                    },
+                                    ChengeMusic = { url -> nowMusic = url },
+                                    MusicList = { it -> isOpenMusics = it },
+                                    onItemBoundsMeasured = { path, bounds ->
+                                        itemBoundsMap[path] = bounds
+                                    },
+                                    onItemTouchYChanged = { y ->
+                                        currentTouchY = y
+                                    },
+                                    onFileLongClick = { item ->
+                                        isDrag = true
+                                        dragItem = item
+                                        println(isDrag)
+                                        println(dragItem?.name)
+                                    },
+                                    onFileLongClickEnd = { item ->
+                                        val allFiles = mediaFiles?.allFiles ?: emptyList()
+                                        val (before, after) = findDropPosition(currentTouchY, itemBoundsMap, allFiles)
+                                        println("isDrag: false")
+                                        println("dragItem: ${item.name}")
+                                        println("Dropped between: [${before ?: "TOP"}] and [${after ?: "BOTTOM"}]")
+                                        isDrag = false
+                                        dragItem = null
+                                    },
+                                    onDirectoryLongClick = { item ->
+                                        isDrag = true
+                                        dragItem = item
+                                        println(isDrag)
+                                        println(dragItem?.name)
+                                    },
+                                    onDirectoryLongClickEnd = { item ->
+                                        val allFiles = mediaFiles?.allFiles ?: emptyList()
+                                        val (before, after) = findDropPosition(currentTouchY, itemBoundsMap, allFiles)
+                                        println("isDrag: false")
+                                        println("dragItem: ${item.name}")
+                                        println("Dropped between: [${before ?: "TOP"}] and [${after ?: "BOTTOM"}]")
+                                        isDrag = false
+                                        dragItem = null
                                     }
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            val primaryColor = MaterialTheme.colorScheme.primary
-
-                            Canvas(
-                                modifier = Modifier.fillMaxSize()
-                            ) {
-                                drawLine(
-                                    color = primaryColor,
-                                    start = Offset(size.width / 2 - 30.dp.toPx(), size.height / 2),
-                                    end = Offset(size.width / 2 + 30.dp.toPx(), size.height / 2),
-                                    strokeWidth = 8.dp.toPx(),
-                                    cap = StrokeCap.Round
                                 )
                             }
+                        }
+
+
+                    }
+
+                    Column(
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                            .background(color = MaterialTheme.colorScheme.surfaceVariant)
+                            .pointerInput(Unit) {
+                                awaitEachGesture {
+                                    awaitFirstDown()
+                                    onMusicListHandle = true
+                                }
+                            },
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        val primaryColor = MaterialTheme.colorScheme.primary
+
+                        Canvas(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            drawLine(
+                                color = primaryColor,
+                                start = Offset(size.width / 2 - 30.dp.toPx(), size.height / 2),
+                                end = Offset(size.width / 2 + 30.dp.toPx(), size.height / 2),
+                                strokeWidth = 8.dp.toPx(),
+                                cap = StrokeCap.Round
+                            )
                         }
                     }
                 }
@@ -611,6 +699,8 @@ fun CreateList(
     onItemCheckedChange: (currentIndex: Int, item: MediaItem, isChecked: Boolean) -> Unit,
     ChengeMusic: (String) -> Unit,
     MusicList: (Boolean) -> Unit,
+    onItemBoundsMeasured: ((path: String, bounds: ClosedFloatingPointRange<Float>) -> Unit)? = null,
+    onItemTouchYChanged: ((Float) -> Unit)? = null,
     onFileClick: ((MediaItem) -> Unit)? = null,
     onFileLongClick: ((MediaItem) -> Unit)? = null,
     onFileLongClickEnd: ((MediaItem) -> Unit)? = null,
@@ -633,20 +723,26 @@ fun CreateList(
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
-
+                        .onGloballyPositioned { coordinates ->
+                            val top = coordinates.positionInWindow().y
+                            val bottom = top + coordinates.size.height
+                            onItemBoundsMeasured?.invoke(currentItem.path, top..bottom)
+                        }
                 ) {
                     var isHovered by remember { mutableStateOf(false) }
-
+                    var itemTopY by remember { mutableFloatStateOf(0f) }
 
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
                             .clip(RoundedCornerShape(2.dp))
+                            .onGloballyPositioned { itemTopY = it.positionInWindow().y }
                             .indication(
                                 interactionSource,
                                 ripple(color = MaterialTheme.colorScheme.primary)
                             ).pointerInput(currentItem.path) {
                                 detectTapGestures(
                                     onPress = { offset ->
+                                        onItemTouchYChanged?.invoke(itemTopY + offset.y)
                                         val press = PressInteraction.Press(offset)
                                         interactionSource.emit(press)
                                         try {
@@ -732,13 +828,20 @@ fun CreateList(
             if (currentItem.isDirectory) {
                 var isLongPressingDirectory by remember { mutableStateOf(false) }
                 val interactionSource = remember { MutableInteractionSource() }
+                var dirItemTopY by remember { mutableFloatStateOf(0f) }
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
+                        .onGloballyPositioned { coordinates ->
+                            val top = coordinates.positionInWindow().y
+                            val bottom = top + coordinates.size.height
+                            onItemBoundsMeasured?.invoke(currentItem.path, top..bottom)
+                        }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
                             .clip(RoundedCornerShape(2.dp))
+                            .onGloballyPositioned { dirItemTopY = it.positionInWindow().y }
                             .indication(
                                 interactionSource,
                                 ripple(color = MaterialTheme.colorScheme.primary)
@@ -746,6 +849,7 @@ fun CreateList(
                             .pointerInput(currentItem.path) {
                                 detectTapGestures(
                                     onPress = { offset ->
+                                        onItemTouchYChanged?.invoke(dirItemTopY + offset.y)
                                         val press = PressInteraction.Press(offset)
                                         interactionSource.emit(press)
                                         try {
