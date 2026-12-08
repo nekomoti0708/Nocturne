@@ -36,7 +36,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -52,7 +55,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,12 +62,14 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,6 +86,7 @@ import com.example.nocturne.icons.Icons
 import com.example.nocturne.icons.Loop
 import com.example.nocturne.icons.MusicIcon
 import com.example.nocturne.icons.Next
+import com.example.nocturne.icons.Settings
 import com.example.nocturne.icons.Start
 import com.example.nocturne.icons.Stop
 import com.materialkolor.material3.DynamicMaterialTheme
@@ -119,32 +124,6 @@ expect object PlayerController {
 }
 
 
-fun findDropPosition(
-    dropY: Float,
-    boundsMap: Map<String, ClosedFloatingPointRange<Float>>,
-    allList: List<MediaItem>
-): Pair<String?, String?> {
-    val sortedItems = allList.filter { boundsMap.containsKey(it.path) }
-        .sortedBy { boundsMap[it.path]?.start ?: 0f }
-
-    if (sortedItems.isEmpty()) return Pair(null, null)
-
-    for (i in sortedItems.indices) {
-        val item = sortedItems[i]
-        val range = boundsMap[item.path] ?: continue
-        val middle = (range.start + range.endInclusive) / 2f
-
-        if (dropY < middle) {
-            val before = if (i > 0) sortedItems[i - 1].name else null
-            val after = item.name
-            return Pair(before, after)
-        }
-    }
-
-    val lastItem = sortedItems.last().name
-    return Pair(lastItem, null)
-}
-
 @Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
@@ -167,7 +146,35 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var isDrag by remember { mutableStateOf(false) }
     var dragItem by remember { mutableStateOf<MediaItem?>(null) }
     var currentTouchY by remember { mutableFloatStateOf(0f) }
-    val itemBoundsMap = remember { mutableStateMapOf<String, ClosedFloatingPointRange<Float>>() }
+
+    val lazyListState = rememberLazyListState()
+    var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
+    var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
+
+
+    //settings
+    var visibleSetting by remember { mutableStateOf(false) }
+
+    // ドラッグ中にリスト端に近づいた時の自動スクロール処理
+    LaunchedEffect(isDrag, currentTouchY) {
+        if (isDrag && lazyColumnHeight > 0f) {
+            val topThreshold = lazyColumnTopY + 120f
+            val bottomThreshold = lazyColumnTopY + lazyColumnHeight - 120f
+
+            while (isDrag) {
+                if (currentTouchY < topThreshold) {
+                    val speed = ((topThreshold - currentTouchY) * 0.3f).coerceAtLeast(10f)
+                    lazyListState.scrollBy(-speed)
+                } else if (currentTouchY > bottomThreshold) {
+                    val speed = ((currentTouchY - bottomThreshold) * 0.3f).coerceAtLeast(10f)
+                    lazyListState.scrollBy(speed)
+                } else {
+                    break
+                }
+                delay(16)
+            }
+        }
+    }
 
     var musicPlayList by remember {
         mutableStateOf(listOf<PlayListItem>())
@@ -508,6 +515,27 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             )
                         }
 
+                        //settings
+                        Button(
+                            onClick = {
+                                visibleSetting = !visibleSetting
+                            },
+                            shape = CircleShape,
+                            modifier = Modifier.size(55.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Settings,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+
+                        }
+
                         //home
                         Button(
                             onClick = {
@@ -539,7 +567,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             }
 
-
+            // 音楽リスト
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
             )
@@ -581,7 +609,12 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         }
                 ) {
                     LazyColumn(
-                        modifier = Modifier.fillMaxSize().weight(1f)
+                        state = lazyListState,
+                        modifier = Modifier.fillMaxWidth().weight(1f)
+                            .onGloballyPositioned { coordinates ->
+                                lazyColumnTopY = coordinates.positionInWindow().y
+                                lazyColumnHeight = coordinates.size.height.toFloat()
+                            }
                             .background(color = MaterialTheme.colorScheme.background).border(
                                 3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
                             )
@@ -617,9 +650,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                     },
                                     ChengeMusic = { url -> nowMusic = url },
                                     MusicList = { it -> isOpenMusics = it },
-                                    onItemBoundsMeasured = { path, bounds ->
-                                        itemBoundsMap[path] = bounds
-                                    },
                                     onItemTouchYChanged = { y ->
                                         currentTouchY = y
                                     },
@@ -630,12 +660,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                         println(dragItem?.name)
                                     },
                                     onFileLongClickEnd = { item ->
-                                        val allFiles = mediaFiles?.allFiles ?: emptyList()
-                                        val (before, after) = findDropPosition(currentTouchY, itemBoundsMap, allFiles)
-                                        println("isDrag: false")
-                                        println("dragItem: ${item.name}")
-                                        println("Dropped between: [${before ?: "TOP"}] and [${after ?: "BOTTOM"}]")
                                         isDrag = false
+                                        println(isDrag)
+                                        println(dragItem?.name)
                                         dragItem = null
                                     },
                                     onDirectoryLongClick = { item ->
@@ -645,12 +672,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                         println(dragItem?.name)
                                     },
                                     onDirectoryLongClickEnd = { item ->
-                                        val allFiles = mediaFiles?.allFiles ?: emptyList()
-                                        val (before, after) = findDropPosition(currentTouchY, itemBoundsMap, allFiles)
-                                        println("isDrag: false")
-                                        println("dragItem: ${item.name}")
-                                        println("Dropped between: [${before ?: "TOP"}] and [${after ?: "BOTTOM"}]")
                                         isDrag = false
+                                        println(isDrag)
+                                        println(dragItem?.name)
                                         dragItem = null
                                     }
                                 )
@@ -688,18 +712,19 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     }
                 }
             }
+
         }
     }
 }
 
 
+//音楽のリストの作成
 @Composable
 fun CreateList(
     mediaList: MusicMediaList,
     onItemCheckedChange: (currentIndex: Int, item: MediaItem, isChecked: Boolean) -> Unit,
     ChengeMusic: (String) -> Unit,
     MusicList: (Boolean) -> Unit,
-    onItemBoundsMeasured: ((path: String, bounds: ClosedFloatingPointRange<Float>) -> Unit)? = null,
     onItemTouchYChanged: ((Float) -> Unit)? = null,
     onFileClick: ((MediaItem) -> Unit)? = null,
     onFileLongClick: ((MediaItem) -> Unit)? = null,
@@ -723,11 +748,6 @@ fun CreateList(
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
-                        .onGloballyPositioned { coordinates ->
-                            val top = coordinates.positionInWindow().y
-                            val bottom = top + coordinates.size.height
-                            onItemBoundsMeasured?.invoke(currentItem.path, top..bottom)
-                        }
                 ) {
                     var isHovered by remember { mutableStateOf(false) }
                     var itemTopY by remember { mutableFloatStateOf(0f) }
@@ -832,11 +852,6 @@ fun CreateList(
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
-                        .onGloballyPositioned { coordinates ->
-                            val top = coordinates.positionInWindow().y
-                            val bottom = top + coordinates.size.height
-                            onItemBoundsMeasured?.invoke(currentItem.path, top..bottom)
-                        }
                 ) {
                     Row(
                         modifier = Modifier.fillMaxSize().padding(3.dp)
