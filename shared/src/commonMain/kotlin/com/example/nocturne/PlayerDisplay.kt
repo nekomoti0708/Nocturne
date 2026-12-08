@@ -717,7 +717,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     }
 }
 
-
 //音楽のリストの作成
 @Composable
 fun CreateList(
