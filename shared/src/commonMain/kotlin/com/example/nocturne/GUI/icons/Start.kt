@@ -1,11 +1,10 @@
-package com.example.nocturne.icons
+package com.example.nocturne.GUI.icons
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
-import javax.swing.Icon
 
 val Icons.Start: ImageVector
     get() {

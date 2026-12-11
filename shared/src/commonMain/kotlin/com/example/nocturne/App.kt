@@ -47,8 +47,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import com.example.nocturne.GUI.HomeScene
+import com.example.nocturne.GUI.PlayerScene
 import com.materialkolor.material3.DynamicMaterialTheme
-import javafx.scene.paint.Material
 
 
 var MusicsUrl = ""

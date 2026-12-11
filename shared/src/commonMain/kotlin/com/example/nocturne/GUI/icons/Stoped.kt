@@ -1,4 +1,4 @@
-package com.example.nocturne.icons
+package com.example.nocturne.GUI.icons
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
