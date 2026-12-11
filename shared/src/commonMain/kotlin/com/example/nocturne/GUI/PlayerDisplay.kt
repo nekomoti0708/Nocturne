@@ -61,9 +61,9 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.components.CreateList
 import com.example.nocturne.GUI.components.CustomSlider
+import com.example.nocturne.GUI.components.SettingDivider
+import com.example.nocturne.GUI.components.SettingRow
 import com.example.nocturne.GUI.components.SettingSectionHeader
-import com.example.nocturne.GUI.components.generate
-import com.example.nocturne.GUI.components.line
 import com.example.nocturne.GUI.icons.Back
 import com.example.nocturne.GUI.icons.Folder
 import com.example.nocturne.GUI.icons.Home
@@ -776,7 +776,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     )
 
 
-                    //設定のUIたち
+                    // 設定のUIたち
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -787,13 +787,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         }
 
                         item {
-                            generate(
-                                name = "音量",
-                                description = "${(PlayerController.volume * 100).toInt()}%",
-                                onReset = {
-                                    PlayerController.volume = 1f
-                                    folderStorage.saveVolume(1f)
-                                }
+                            SettingRow(
+                                title = "音量",
+                                subtitle = "${(PlayerController.volume * 100).toInt()}%"
                             ) {
                                 CustomSlider(
                                     value = (PlayerController.volume * 100).roundToInt().div(100f),
@@ -807,12 +803,12 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             }
                         }
 
-                        item { line() }
+                        item { SettingDivider() }
 
                         item {
-                            generate(
-                                name = "再生速度",
-                                description = "${(PlayerController.playbackSpeed * 100).toInt() / 100f}x",
+                            SettingRow(
+                                title = "再生速度",
+                                subtitle = "${(PlayerController.playbackSpeed * 100).toInt() / 100f}x",
                                 onReset = {
                                     PlayerController.playbackSpeed = 1f
                                 }
@@ -828,16 +824,16 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             }
                         }
 
-                        item { line() }
+                        item { SettingDivider() }
 
                         item {
                             SettingSectionHeader(title = "再生モード")
                         }
 
                         item {
-                            generate(
-                                name = "1曲リピート",
-                                description = if (isLoop) "有効" else "無効"
+                            SettingRow(
+                                title = "1曲リピート",
+                                subtitle = if (isLoop) "有効" else "無効"
                             ) {
                                 Button(
                                     onClick = { isLoop = !isLoop },

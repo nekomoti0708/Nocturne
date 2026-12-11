@@ -22,14 +22,14 @@ import com.example.nocturne.GUI.icons.Icons
 import com.example.nocturne.GUI.icons.Reset
 
 /**
- * カード風にしない、フラットでスタイリッシュな設定項目行
+ * 設定項目 1 行を表示するコンポーネント
  */
 @Composable
-fun SettingItem(
-    name: String,
-    description: String? = null,
-    onReset: (() -> Unit)? = null,
+fun SettingRow(
+    title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    onReset: (() -> Unit)? = null,
     content: @Composable () -> Unit = {}
 ) {
     Row(
@@ -45,7 +45,7 @@ fun SettingItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = name,
+                    text = title,
                     style = MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
@@ -59,7 +59,7 @@ fun SettingItem(
                     ) {
                         Icon(
                             imageVector = Icons.Reset,
-                            contentDescription = "元に戻す",
+                            contentDescription = "初期値に戻す",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(16.dp)
                         )
@@ -67,10 +67,10 @@ fun SettingItem(
                 }
             }
 
-            if (!description.isNullOrBlank()) {
+            if (!subtitle.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = description,
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -84,7 +84,27 @@ fun SettingItem(
 }
 
 /**
- * 互換性のためのエイリアス関数 (旧 generate)
+ * 互換用の旧名エイリアス (旧 SettingItem)
+ */
+@Composable
+fun SettingItem(
+    name: String,
+    description: String? = null,
+    onReset: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {}
+) {
+    SettingRow(
+        title = name,
+        subtitle = description,
+        onReset = onReset,
+        modifier = modifier,
+        content = content
+    )
+}
+
+/**
+ * 互換用の旧名エイリアス (旧 generate)
  */
 @Composable
 fun generate(
@@ -93,9 +113,9 @@ fun generate(
     onReset: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    SettingItem(
-        name = name,
-        description = description,
+    SettingRow(
+        title = name,
+        subtitle = description,
         onReset = onReset,
         content = content
     )
@@ -134,7 +154,7 @@ fun SettingDivider(
 }
 
 /**
- * 互換性のためのエイリアス関数 (旧 line)
+ * 互換用の旧名エイリアス (旧 line)
  */
 @Composable
 fun line() {
