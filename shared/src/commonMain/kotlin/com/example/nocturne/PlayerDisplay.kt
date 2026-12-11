@@ -17,6 +17,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,10 +38,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import kotlinx.coroutines.delay
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -62,14 +62,12 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -79,6 +77,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.font.FontWeight
 import com.example.nocturne.icons.Back
 import com.example.nocturne.icons.Folder
 import com.example.nocturne.icons.Home
@@ -90,6 +90,13 @@ import com.example.nocturne.icons.Settings
 import com.example.nocturne.icons.Start
 import com.example.nocturne.icons.Stop
 import com.materialkolor.material3.DynamicMaterialTheme
+import dev.chrisbanes.haze.HazeDefaults
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.HazeTint
+import dev.chrisbanes.haze.hazeEffect
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.materials.HazeMaterials
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -128,6 +135,7 @@ expect object PlayerController {
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
+    val hazeState = remember { HazeState() }
     val mediaFiles = rememberMusicMediaList(musicsUrl)
     val folderStorage = rememberFolderStorage()
     val scope = rememberCoroutineScope()
@@ -153,7 +161,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
 
     //settings
-    var visibleSetting by remember { mutableStateOf(false) }
+    var openSettings by remember { mutableStateOf(false) }
 
     // ドラッグ中にリスト端に近づいた時の自動スクロール処理
     LaunchedEffect(isDrag, currentTouchY) {
@@ -258,12 +266,17 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 tap = false
 
                                 val deltaY = (change.position.y - startY).toDp()
+                                val deltaX = (change.position.x - startX).toDp()
 
                                 if (deltaY > 50.dp) {
                                     isOpenMusics = true
                                 }
                                 if (deltaY < (-50).dp && onMusicListHandle) {
                                     isOpenMusics = false
+                                }
+
+                                if (deltaY < (-50).dp && onMusicListHandle) {
+                                    openSettings = false
                                 }
 
                                 onMusicListHandle = false
@@ -276,7 +289,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             // 画面全体
             Column(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+                    .hazeSource(state = hazeState)
             )
             {
 
@@ -518,7 +534,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //settings
                         Button(
                             onClick = {
-                                visibleSetting = !visibleSetting
+                                openSettings = !openSettings
                             },
                             shape = CircleShape,
                             modifier = Modifier.size(55.dp),
@@ -592,7 +608,15 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
                         .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
                         .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
-                        .background(color = MaterialTheme.colorScheme.surfaceContainer)
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeDefaults.style(
+                                backgroundColor = MaterialTheme.colorScheme.surfaceContainer,
+                                tint = HazeTint(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.7f)),
+                                blurRadius = 8.dp
+                            )
+                        )
+                        .background(color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.6f))
                         .onGloballyPositioned { sheetTopY = it.positionInWindow().y }
                         .pointerInput(isDrag) {
                             if (isDrag) {
@@ -615,8 +639,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 lazyColumnTopY = coordinates.positionInWindow().y
                                 lazyColumnHeight = coordinates.size.height.toFloat()
                             }
-                            .background(color = MaterialTheme.colorScheme.background).border(
-                                3.dp, MaterialTheme.colorScheme.surfaceContainer, RectangleShape
+                            .border(
+                                3.dp, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f), RectangleShape
                             )
                     ) {
 
@@ -712,6 +736,119 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     }
                 }
             }
+
+            var settingPointerX by remember { mutableStateOf(0.dp) }
+            var settingTap by remember { mutableStateOf(false) }
+
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
+            ) {
+                val targetX = if (openSettings) {
+                    if (settingTap) settingPointerX.coerceAtLeast(0.dp) else 0.dp
+                } else {
+                    maxWidth
+                }
+
+                val offsetX by animateDpAsState(
+                    targetValue = targetX,
+                    animationSpec = if (settingTap) {
+                        spring(stiffness = Spring.StiffnessHigh)
+                    } else {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    }
+                )
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset(x = if (offsetX > 0.dp) offsetX else 0.dp)
+                        .clip(RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeDefaults.style(
+                                backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tint = HazeTint(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)),
+                                blurRadius = 18.dp
+                            )
+                        )
+                        .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                settingTap = true
+                                val startX = down.position.x
+
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull() ?: break
+                                    change.consume()
+
+                                    val deltaX = (change.position.x - startX).toDp()
+                                    settingPointerX = deltaX
+
+                                    if (!change.pressed) {
+                                        settingPointerX = 0.dp
+                                        settingTap = false
+
+                                        // 右側へスワイプ（+50.dp）したら閉じる
+                                        if (deltaX > 50.dp) {
+                                            openSettings = false
+                                        }
+                                        break
+                                    }
+                                }
+                            }
+                        }
+
+                ) {
+
+                    Spacer(modifier = Modifier.height(50.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = { openSettings = false },
+                            modifier = Modifier.size(44.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Folder,
+                                contentDescription = "閉じる",
+                                modifier = Modifier.size(22.dp).rotate(90f)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(16.dp))
+
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+
+                    HorizontalDivider(
+                        modifier = Modifier.padding(top = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+
+                }
+            }
+
 
         }
     }

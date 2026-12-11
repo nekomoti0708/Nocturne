@@ -8,6 +8,7 @@ import android.media.audiofx.Virtualizer
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.LayoutInflater
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -502,7 +503,12 @@ actual fun MediaPlayer(
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            val view = LayoutInflater.from(ctx).inflate(
+                com.example.nocturne.shared.R.layout.media_player_view,
+                null,
+                false
+            ) as PlayerView
+            view.apply {
                 this.player = PlayerController.player
                 useController = false        // コントローラーUIを一切出さない
                 controllerAutoShow = false   // 自動表示をオフ

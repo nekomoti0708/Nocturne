@@ -37,6 +37,8 @@ kotlin {
             implementation(libs.compose.uiTooling)
         }
         commonMain.dependencies {
+            implementation("dev.chrisbanes.haze:haze:1.5.0")
+            implementation("dev.chrisbanes.haze:haze-materials:1.5.0")
             implementation("com.materialkolor:material-kolor-material3:6.0.0")
             implementation("io.github.vinceglb:filekit-dialogs-compose:0.17.1")
             implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
