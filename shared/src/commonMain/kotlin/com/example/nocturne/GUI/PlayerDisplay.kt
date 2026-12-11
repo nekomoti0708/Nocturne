@@ -541,7 +541,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             state = hazeState,
                             style = HazeDefaults.style(
                                 backgroundColor = MaterialTheme.colorScheme.surfaceContainer,
-                                tint = HazeTint(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.7f)),
+                                tint = HazeTint(
+                                    MaterialTheme.colorScheme.surfaceContainer.copy(
+                                        alpha = 0.7f
+                                    )
+                                ),
                                 blurRadius = 8.dp
                             )
                         )
@@ -569,7 +573,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 lazyColumnHeight = coordinates.size.height.toFloat()
                             }
                             .border(
-                                3.dp, MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f), RectangleShape
+                                3.dp,
+                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
+                                RectangleShape
                             )
                     ) {
 
@@ -699,11 +705,19 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             state = hazeState,
                             style = HazeDefaults.style(
                                 backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                tint = HazeTint(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)),
+                                tint = HazeTint(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                        alpha = 0.7f
+                                    )
+                                ),
                                 blurRadius = 18.dp
                             )
                         )
-                        .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.6f))
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                alpha = 0.6f
+                            )
+                        )
                         .pointerInput(Unit) {
                             awaitEachGesture {
                                 val down = awaitFirstDown()
@@ -816,7 +830,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 CustomSlider(
                                     value = PlayerController.playbackSpeed,
                                     onValueChange = {
-                                        PlayerController.playbackSpeed = (it * 100).roundToInt().div(100f)
+                                        PlayerController.playbackSpeed =
+                                            (it * 100).roundToInt().div(100f)
                                     },
                                     valueRange = 0.5f..2.0f,
                                     modifier = Modifier.width(140.dp)
@@ -846,8 +861,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 }
                             }
                         }
-                    }
 
+                        item { SettingDivider() }
+
+                        item { SettingSectionHeader(title = "UI") }
+
+
+                    }
 
 
                 }
