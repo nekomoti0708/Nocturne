@@ -6,6 +6,7 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
@@ -31,6 +32,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,6 +70,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.components.CreateList
 import com.example.nocturne.GUI.components.CustomSlider
+import com.example.nocturne.GUI.components.SarchMediaFiles
 import com.example.nocturne.GUI.components.SettingDivider
 import com.example.nocturne.GUI.components.SettingRow
 import com.example.nocturne.GUI.components.SettingSectionHeader
@@ -78,11 +81,13 @@ import com.example.nocturne.GUI.icons.Icons
 import com.example.nocturne.GUI.icons.Loop
 import com.example.nocturne.GUI.icons.Moon
 import com.example.nocturne.GUI.icons.Next
+import com.example.nocturne.GUI.icons.Search
 import com.example.nocturne.GUI.icons.Settings
 import com.example.nocturne.GUI.icons.Start
 import com.example.nocturne.GUI.icons.Stop
 import com.example.nocturne.MediaItem
 import com.example.nocturne.MediaPlayer
+import com.example.nocturne.MusicMediaList
 import com.example.nocturne.PlayerController
 import com.example.nocturne.models.PlayListItem
 import com.example.nocturne.rememberDataStorage
@@ -99,7 +104,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-// 16進数カラーコード変換
 private fun Color.toHex(): String {
     val a = (alpha * 255).roundToInt().coerceIn(0, 255)
     val r = (red * 255).roundToInt().coerceIn(0, 255)
@@ -160,7 +164,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     //テキスト入力
     val colorText = rememberTextFieldState(initialText = seedColor.toHex())
 
-    // シードカラーとテキスト入力の同期
     LaunchedEffect(colorText.text) {
         val parsed = parseHexColor(colorText.text.toString())
         if (parsed != null && parsed != seedColor) {
@@ -196,13 +199,14 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
     var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
 
-    // スリープタイマー
     var isShowSleepMode by remember { mutableStateOf(false) }
     var sleepTimerText by remember { mutableStateOf("30") }
     var isSleepTimerRunning by remember { mutableStateOf(false) }
     var sleepTimerRemainingSeconds by remember { mutableIntStateOf(0) }
 
-    // タイマーカウントダウン処理
+    var isSarchMode by remember { mutableStateOf(false) }
+    val SarchText = rememberTextFieldState()
+
     LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
         if (isSleepTimerRunning) {
             if (sleepTimerRemainingSeconds > 0) {
@@ -317,7 +321,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             )
 
                             if (!change.pressed) {
-                                // リスト開閉・スワイプ判定
                                 val deltaY = (change.position.y - startY).toDp()
                                 val deltaX = (change.position.x - startX).toDp()
 
@@ -632,15 +635,22 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         )
                     }
 
-                    // スリープタイマーUI
                     if (isShowSleepMode) {
                         Column(
                             modifier = Modifier
                                 .padding(end = 12.dp)
                                 .width(220.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .background(
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                        alpha = 0.95f
+                                    )
+                                )
+                                .border(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                    RoundedCornerShape(16.dp)
+                                )
                                 .padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -770,7 +780,31 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     Spacer(
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     )
-
+                    if (isSarchMode) {
+                        TextField(
+                            state = SarchText,
+                            lineLimits = TextFieldLineLimits.SingleLine,
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = { Text(text = "検索...") },
+                            suffix = {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .clickable {
+                                            if (SarchText.text.toString() == "") {
+                                                isSarchMode = false
+                                            } else {
+                                                SarchText.clearText()
+                                            }
+                                        }
+                                ) {
+                                    Text(text = "✕")
+                                }
+                            }
+                        )
+                    }
                     LazyColumn(
                         state = lazyListState,
                         modifier = Modifier.fillMaxWidth().weight(1f)
@@ -788,8 +822,18 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         item {
 
                             mediaFiles?.let {
+
+                                var mediaList: MusicMediaList = it
+                                if (isSarchMode) {
+
+
+                                    mediaList =
+                                        SarchMediaFiles(mediaFiles, SarchText.text.toString())
+
+                                }
+
                                 CreateList(
-                                    it,
+                                    mediaList,
                                     onItemCheckedChange = { _, item, isChecked ->
                                         item.isCheck = isChecked
                                         val allFiles = mediaFiles.allFiles
@@ -849,30 +893,67 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                     }
 
-                    Column(
-                        modifier = Modifier.fillMaxWidth().height(50.dp)
-                            .background(color = MaterialTheme.colorScheme.surfaceVariant)
-                            .pointerInput(Unit) {
-                                awaitEachGesture {
-                                    awaitFirstDown()
-                                    onMusicListHandle = true
-                                }
-                            },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
                     ) {
-                        val primaryColor = MaterialTheme.colorScheme.primary
-
-                        Canvas(
-                            modifier = Modifier.fillMaxSize()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(color = MaterialTheme.colorScheme.surfaceVariant)
+                                .pointerInput(Unit) {
+                                    awaitEachGesture {
+                                        awaitFirstDown()
+                                        onMusicListHandle = true
+                                    }
+                                },
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
                         ) {
-                            drawLine(
-                                color = primaryColor,
-                                start = Offset(size.width / 2 - 30.dp.toPx(), size.height / 2),
-                                end = Offset(size.width / 2 + 30.dp.toPx(), size.height / 2),
-                                strokeWidth = 8.dp.toPx(),
-                                cap = StrokeCap.Round
-                            )
+                            val primaryColor = MaterialTheme.colorScheme.primary
+
+                            Canvas(
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                drawLine(
+                                    color = primaryColor,
+                                    start = Offset(
+                                        size.width / 2 - 30.dp.toPx(),
+                                        size.height / 2
+                                    ),
+                                    end = Offset(
+                                        size.width / 2 + 30.dp.toPx(),
+                                        size.height / 2
+                                    ),
+                                    strokeWidth = 8.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                            }
+                        }
+
+                        // 検索
+                        Row(
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(end = 8.dp)
+                        ) {
+                            FilledTonalIconButton(
+                                modifier = Modifier.size(40.dp),
+                                onClick = { isSarchMode = !isSarchMode },
+                                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Search,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -1102,8 +1183,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                 }
             }
-
-
 
 
         }
