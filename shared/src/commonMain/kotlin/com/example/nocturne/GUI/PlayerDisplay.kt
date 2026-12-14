@@ -99,6 +99,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+// 16進数カラーコード変換
 private fun Color.toHex(): String {
     val a = (alpha * 255).roundToInt().coerceIn(0, 255)
     val r = (red * 255).roundToInt().coerceIn(0, 255)
@@ -159,6 +160,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     //テキスト入力
     val colorText = rememberTextFieldState(initialText = seedColor.toHex())
 
+    // シードカラーとテキスト入力の同期
     LaunchedEffect(colorText.text) {
         val parsed = parseHexColor(colorText.text.toString())
         if (parsed != null && parsed != seedColor) {
@@ -194,11 +196,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
     var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
 
+    // スリープタイマー
     var isShowSleepMode by remember { mutableStateOf(false) }
     var sleepTimerText by remember { mutableStateOf("30") }
     var isSleepTimerRunning by remember { mutableStateOf(false) }
     var sleepTimerRemainingSeconds by remember { mutableIntStateOf(0) }
 
+    // タイマーカウントダウン処理
     LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
         if (isSleepTimerRunning) {
             if (sleepTimerRemainingSeconds > 0) {
@@ -298,6 +302,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         val down = awaitFirstDown()
                         tap = true
 
+                        isShowSleepMode = false
+
                         val startY = down.position.y
                         val startX = down.position.x
 
@@ -311,11 +317,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             )
 
                             if (!change.pressed) {
-                                pointer = DpOffset(
-                                    x = 0.dp, y = 0.dp
-                                )
-                                tap = false
-
+                                // リスト開閉・スワイプ判定
                                 val deltaY = (change.position.y - startY).toDp()
                                 val deltaX = (change.position.x - startX).toDp()
 
@@ -326,10 +328,14 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                     isOpenMusics = false
                                 }
 
-                                if (deltaY < (-50).dp && onMusicListHandle) {
+                                if (openSettings && deltaX > 50.dp) {
                                     openSettings = false
                                 }
 
+                                pointer = DpOffset(
+                                    x = 0.dp, y = 0.dp
+                                )
+                                tap = false
                                 onMusicListHandle = false
                                 break
                             }
@@ -602,6 +608,112 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             }
 
+            //スリープモード
+            Box(modifier = Modifier.fillMaxSize())
+            {
+                Column(
+                    horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
+                ) {
+                    FilledTonalIconButton(
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .padding(top = 35.dp)
+                            .size(40.dp),
+                        onClick = { isShowSleepMode = !isShowSleepMode },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Moon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    // スリープタイマーUI
+                    if (isShowSleepMode) {
+                        Column(
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .width(220.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "スリープタイマー",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            if (isSleepTimerRunning) {
+                                val min = sleepTimerRemainingSeconds / 60
+                                val sec = sleepTimerRemainingSeconds % 60
+                                val formattedTime = "${min}:${sec.toString().padStart(2, '0')}"
+
+                                Text(
+                                    text = "残り $formattedTime",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+
+                                Button(
+                                    onClick = {
+                                        isSleepTimerRunning = false
+                                        sleepTimerRemainingSeconds = 0
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Stop")
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    TextField(
+                                        value = sleepTimerText,
+                                        onValueChange = { input ->
+                                            sleepTimerText = input.filter { it.isDigit() }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        suffix = { Text("分") }
+                                    )
+
+                                    Button(
+                                        onClick = {
+                                            val minutes = sleepTimerText.toIntOrNull() ?: 0
+                                            if (minutes > 0) {
+                                                sleepTimerRemainingSeconds = minutes * 60
+                                                isSleepTimerRunning = true
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Start")
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+
             // 音楽リスト
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
@@ -655,6 +767,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             }
                         }
                 ) {
+                    Spacer(
+                        modifier = Modifier.fillMaxWidth().height(50.dp)
+                    )
+
                     LazyColumn(
                         state = lazyListState,
                         modifier = Modifier.fillMaxWidth().weight(1f)
@@ -762,22 +878,21 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 }
             }
 
-            var settingPointerX by remember { mutableStateOf(0.dp) }
-            var settingTap by remember { mutableStateOf(false) }
 
+            //setting
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
             )
             {
                 val targetX = if (openSettings) {
-                    if (settingTap) settingPointerX.coerceAtLeast(0.dp) else 0.dp
+                    if (tap) pointer.x.coerceAtLeast(0.dp) else 0.dp
                 } else {
                     maxWidth
                 }
 
                 val offsetX by animateDpAsState(
                     targetValue = targetX,
-                    animationSpec = if (settingTap) {
+                    animationSpec = if (tap) {
                         spring(stiffness = Spring.StiffnessHigh)
                     } else {
                         spring(
@@ -809,35 +924,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 alpha = 0.6f
                             )
                         )
-                        .pointerInput(Unit) {
-                            awaitEachGesture {
-                                val down = awaitFirstDown()
-                                down.consume()
-                                settingTap = true
-                                val startX = down.position.x
-
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull() ?: break
-                                    change.consume()
-
-                                    val deltaX = (change.position.x - startX).toDp()
-                                    settingPointerX = deltaX
-
-                                    if (!change.pressed) {
-                                        settingPointerX = 0.dp
-                                        settingTap = false
-
-                                        // 右側へスワイプ（+50.dp）したら閉じる
-                                        if (deltaX > 50.dp) {
-                                            openSettings = false
-                                        }
-                                        break
-                                    }
-                                }
-                            }
-                        }
-
                 ) {
 
                     Spacer(modifier = Modifier.height(50.dp))
@@ -1017,108 +1103,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 }
             }
 
-            Box(modifier = Modifier.fillMaxSize())
-            {
-                Column(
-                    horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
-                ) {
-                    FilledTonalIconButton(
-                        modifier = Modifier
-                            .padding(12.dp)
-                            .padding(top = 35.dp)
-                            .size(40.dp),
-                        onClick = { isShowSleepMode = !isShowSleepMode },
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurface
-                        )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Moon,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
 
-                    if (isShowSleepMode) {
-                        Column(
-                            modifier = Modifier
-                                .padding(end = 12.dp)
-                                .width(220.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                                .padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Text(
-                                text = "スリープタイマー",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-
-                            if (isSleepTimerRunning) {
-                                val min = sleepTimerRemainingSeconds / 60
-                                val sec = sleepTimerRemainingSeconds % 60
-                                val formattedTime = "${min}:${sec.toString().padStart(2, '0')}"
-
-                                Text(
-                                    text = "残り $formattedTime",
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-
-                                Button(
-                                    onClick = {
-                                        isSleepTimerRunning = false
-                                        sleepTimerRemainingSeconds = 0
-                                    },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = MaterialTheme.colorScheme.error,
-                                        contentColor = MaterialTheme.colorScheme.onError
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                ) {
-                                    Text("Stop")
-                                }
-                            } else {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    TextField(
-                                        value = sleepTimerText,
-                                        onValueChange = { input ->
-                                            sleepTimerText = input.filter { it.isDigit() }
-                                        },
-                                        modifier = Modifier.weight(1f),
-                                        singleLine = true,
-                                        suffix = { Text("分") }
-                                    )
-
-                                    Button(
-                                        onClick = {
-                                            val minutes = sleepTimerText.toIntOrNull() ?: 0
-                                            if (minutes > 0) {
-                                                sleepTimerRemainingSeconds = minutes * 60
-                                                isSleepTimerRunning = true
-                                            }
-                                        },
-                                        shape = RoundedCornerShape(10.dp)
-                                    ) {
-                                        Text("Start")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
 
 
         }
