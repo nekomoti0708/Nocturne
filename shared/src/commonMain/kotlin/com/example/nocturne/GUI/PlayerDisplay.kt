@@ -30,16 +30,22 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -49,6 +55,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -69,6 +76,7 @@ import com.example.nocturne.GUI.icons.Folder
 import com.example.nocturne.GUI.icons.Home
 import com.example.nocturne.GUI.icons.Icons
 import com.example.nocturne.GUI.icons.Loop
+import com.example.nocturne.GUI.icons.Moon
 import com.example.nocturne.GUI.icons.Next
 import com.example.nocturne.GUI.icons.Settings
 import com.example.nocturne.GUI.icons.Start
@@ -76,10 +84,10 @@ import com.example.nocturne.GUI.icons.Stop
 import com.example.nocturne.MediaItem
 import com.example.nocturne.MediaPlayer
 import com.example.nocturne.PlayerController
-import com.example.nocturne.getSeedColor
 import com.example.nocturne.models.PlayListItem
-import com.example.nocturne.rememberFolderStorage
+import com.example.nocturne.rememberDataStorage
 import com.example.nocturne.rememberMusicMediaList
+import com.example.nocturne.rememberSettingState
 import com.example.nocturne.saveProfileToPath
 import com.materialkolor.material3.DynamicMaterialTheme
 import dev.chrisbanes.haze.HazeDefaults
@@ -91,26 +99,92 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
+private fun Color.toHex(): String {
+    val a = (alpha * 255).roundToInt().coerceIn(0, 255)
+    val r = (red * 255).roundToInt().coerceIn(0, 255)
+    val g = (green * 255).roundToInt().coerceIn(0, 255)
+    val b = (blue * 255).roundToInt().coerceIn(0, 255)
+
+    fun Int.toTwoHexDigits(): String {
+        val s = this.toString(16).uppercase()
+        return if (s.length < 2) "0$s" else s
+    }
+
+    return if (a == 255) {
+        "#${r.toTwoHexDigits()}${g.toTwoHexDigits()}${b.toTwoHexDigits()}"
+    } else {
+        "#${a.toTwoHexDigits()}${r.toTwoHexDigits()}${g.toTwoHexDigits()}${b.toTwoHexDigits()}"
+    }
+}
+
+private fun parseHexColor(hex: String): Color? {
+    val clean = hex.removePrefix("#").trim()
+    return try {
+        when (clean.length) {
+            6 -> {
+                val rgb = clean.toLong(16)
+                Color(0xFF000000 or rgb)
+            }
+
+            8 -> {
+                val argb = clean.toLong(16)
+                Color(argb)
+            }
+
+            else -> null
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
 
 @Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
+    // キー名とデフォルト値を指定するだけで全自動でロード＆保存されるState
+    var seedColor by rememberSettingState("seed_color", Color(0xFF6750A4))
+
+    var volume by rememberSettingState("saved_volume", 1.0f)
+    var speed by rememberSettingState("saved_speed", 1.0f)
+    var isLoop by rememberSettingState("saved_loop", false)
+    var isDark by rememberSettingState("dark_theme", isSystemInDarkTheme())
+
+
     val hazeState = remember { HazeState() }
     val mediaFiles = rememberMusicMediaList(musicsUrl)
-    val folderStorage = rememberFolderStorage()
+    val dataStorage = rememberDataStorage()
     val scope = rememberCoroutineScope()
 
-    // 保存された音量を初期ロード
-    LaunchedEffect(Unit) {
-        PlayerController.volume = folderStorage.getVolume()
+    //テキスト入力
+    val colorText = rememberTextFieldState(initialText = seedColor.toHex())
+
+    LaunchedEffect(colorText.text) {
+        val parsed = parseHexColor(colorText.text.toString())
+        if (parsed != null && parsed != seedColor) {
+            seedColor = parsed
+        }
+    }
+
+    LaunchedEffect(seedColor) {
+        val currentParsed = parseHexColor(colorText.text.toString())
+        if (currentParsed != seedColor) {
+            colorText.edit {
+                replace(0, length, seedColor.toHex())
+            }
+        }
+    }
+
+
+    LaunchedEffect(volume, speed) {
+        PlayerController.volume = volume
+        PlayerController.playbackSpeed = speed
     }
 
     // musics
     var isOpenMusics by remember { mutableStateOf(false) }
     var onMusicListHandle by remember { mutableStateOf(false) }
     var nowMusic by remember { mutableStateOf("") }
-    var isLoop by remember { mutableStateOf(false) }
 
     var isDrag by remember { mutableStateOf(false) }
     var dragItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -120,6 +194,22 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
     var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
 
+    var isShowSleepMode by remember { mutableStateOf(false) }
+    var sleepTimerText by remember { mutableStateOf("30") }
+    var isSleepTimerRunning by remember { mutableStateOf(false) }
+    var sleepTimerRemainingSeconds by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
+        if (isSleepTimerRunning) {
+            if (sleepTimerRemainingSeconds > 0) {
+                delay(1000L)
+                sleepTimerRemainingSeconds -= 1
+            } else {
+                PlayerController.pause()
+                isSleepTimerRunning = false
+            }
+        }
+    }
 
     //settings
     var openSettings by remember { mutableStateOf(false) }
@@ -196,7 +286,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
     // テーマ
     DynamicMaterialTheme(
-        seedColor = getSeedColor(), isDark = isSystemInDarkTheme(), animate = false
+        seedColor = seedColor, isDark = isDark, animate = false
     ) {
         // メインの箱
         Box(
@@ -324,7 +414,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             onValueChange = {
                                 val newVol = (it * 100).roundToInt().div(100f)
                                 PlayerController.volume = newVol
-                                folderStorage.saveVolume(newVol)
+                                dataStorage.saveVolume(newVol)
                             },
                             modifier = Modifier.weight(1f).padding(horizontal = 5.dp)
                         )
@@ -677,7 +767,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             BoxWithConstraints(
                 modifier = Modifier.fillMaxSize()
-            ) {
+            )
+            {
                 val targetX = if (openSettings) {
                     if (settingTap) settingPointerX.coerceAtLeast(0.dp) else 0.dp
                 } else {
@@ -803,14 +894,15 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         item {
                             SettingRow(
                                 title = "音量",
-                                subtitle = "${(PlayerController.volume * 100).toInt()}%"
+                                subtitle = "${(volume * 100).toInt()}%",
+                                onReset = {
+                                    volume = 1f
+                                }
                             ) {
                                 CustomSlider(
-                                    value = (PlayerController.volume * 100).roundToInt().div(100f),
+                                    value = (volume * 100).roundToInt().div(100f),
                                     onValueChange = {
-                                        val newVol = (it * 100).roundToInt().div(100f)
-                                        PlayerController.volume = newVol
-                                        folderStorage.saveVolume(newVol)
+                                        volume = (it * 100).roundToInt().div(100f)
                                     },
                                     modifier = Modifier.width(140.dp)
                                 )
@@ -822,16 +914,15 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         item {
                             SettingRow(
                                 title = "再生速度",
-                                subtitle = "${(PlayerController.playbackSpeed * 100).toInt() / 100f}x",
+                                subtitle = "${(speed * 100).toInt() / 100f}x",
                                 onReset = {
-                                    PlayerController.playbackSpeed = 1f
+                                    speed = 1f
                                 }
                             ) {
                                 CustomSlider(
-                                    value = PlayerController.playbackSpeed,
+                                    value = speed,
                                     onValueChange = {
-                                        PlayerController.playbackSpeed =
-                                            (it * 100).roundToInt().div(100f)
+                                        speed = (it * 100).roundToInt().div(100f)
                                     },
                                     valueRange = 0.5f..2.0f,
                                     modifier = Modifier.width(140.dp)
@@ -851,7 +942,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 subtitle = if (isLoop) "有効" else "無効"
                             ) {
                                 Button(
-                                    onClick = { isLoop = !isLoop },
+                                    onClick = {
+                                        isLoop = !isLoop
+                                    },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = if (isLoop) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
                                         contentColor = if (isLoop) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -866,10 +959,164 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                         item { SettingSectionHeader(title = "UI") }
 
+                        item {
+                            SettingRow(
+                                title = "色味",
+                                subtitle = "シードカラー (例: #6750A4)",
+                                onReset = {
+                                    seedColor = Color(0xFF6750A4)
+                                }
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(seedColor)
+                                            .border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outline,
+                                                CircleShape
+                                            )
+                                    )
+
+                                    TextField(
+                                        state = colorText,
+                                        modifier = Modifier.width(130.dp),
+                                        lineLimits = TextFieldLineLimits.SingleLine
+                                    )
+                                }
+                            }
+                        }
+
+                        item {
+                            SettingRow(
+                                title = "Dark",
+                                subtitle = if (isDark) "Dark" else "Light"
+                            ) {
+                                Button(
+                                    onClick = {
+                                        isDark = !isDark
+                                    },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                        contentColor = if (isDark) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                ) {
+                                    Text(if (isDark) "Dark" else "Light")
+                                }
+                            }
+                        }
 
                     }
 
 
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxSize())
+            {
+                Column(
+                    horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
+                ) {
+                    FilledTonalIconButton(
+                        modifier = Modifier
+                            .padding(12.dp)
+                            .padding(top = 35.dp)
+                            .size(40.dp),
+                        onClick = { isShowSleepMode = !isShowSleepMode },
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Moon,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+
+                    if (isShowSleepMode) {
+                        Column(
+                            modifier = Modifier
+                                .padding(end = 12.dp)
+                                .width(220.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = "スリープタイマー",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+
+                            if (isSleepTimerRunning) {
+                                val min = sleepTimerRemainingSeconds / 60
+                                val sec = sleepTimerRemainingSeconds % 60
+                                val formattedTime = "${min}:${sec.toString().padStart(2, '0')}"
+
+                                Text(
+                                    text = "残り $formattedTime",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+
+                                Button(
+                                    onClick = {
+                                        isSleepTimerRunning = false
+                                        sleepTimerRemainingSeconds = 0
+                                    },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = MaterialTheme.colorScheme.error,
+                                        contentColor = MaterialTheme.colorScheme.onError
+                                    ),
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Text("Stop")
+                                }
+                            } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    TextField(
+                                        value = sleepTimerText,
+                                        onValueChange = { input ->
+                                            sleepTimerText = input.filter { it.isDigit() }
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                        singleLine = true,
+                                        suffix = { Text("分") }
+                                    )
+
+                                    Button(
+                                        onClick = {
+                                            val minutes = sleepTimerText.toIntOrNull() ?: 0
+                                            if (minutes > 0) {
+                                                sleepTimerRemainingSeconds = minutes * 60
+                                                isSleepTimerRunning = true
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp)
+                                    ) {
+                                        Text("Start")
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

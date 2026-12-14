@@ -21,10 +21,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.example.nocturne.getSeedColor
-import com.example.nocturne.rememberFolderStorage
+import com.example.nocturne.rememberDataStorage
+import com.example.nocturne.rememberSettingState
 import com.materialkolor.material3.DynamicMaterialTheme
 import io.github.vinceglb.filekit.dialogs.compose.rememberDirectoryPickerLauncher
 
@@ -35,11 +36,13 @@ fun HomeScene(
         String
     ) -> Unit
 ) {
-    val folderStorage = rememberFolderStorage()
-    var savedFolders by remember { mutableStateOf(folderStorage.getFolders()) }
+    val dataStorage = rememberDataStorage()
+    var savedFolders by remember { mutableStateOf(dataStorage.getFolders()) }
+    val seedColor by rememberSettingState("seed_color", Color(0x000000FF))
+    var isDark by rememberSettingState("dark_theme",isSystemInDarkTheme() )
 
     DynamicMaterialTheme(
-        seedColor = getSeedColor(), isDark = isSystemInDarkTheme(), animate = false
+        seedColor = seedColor, isDark = isDark, animate = false
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
@@ -58,7 +61,7 @@ fun HomeScene(
                         onResult = { directory ->
                             directory?.let { dir ->
                                 val folderUri = dir.toString()
-                                savedFolders = folderStorage.saveFolder(folderUri)
+                                savedFolders = dataStorage.saveFolder(folderUri)
                                 movePlayer(folderUri, "Player")
                             }
                         }

@@ -7,10 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 
-class AndroidFolderStorage(private val context: Context) : FolderStorage {
-    private val PREF_NAME = "folder_storage"
+import androidx.compose.ui.graphics.Color
+
+class AndroidDataStorage(private val context: Context) : DataStorage {
+    private val PREF_NAME = "app_data_storage"
     private val KEY_FOLDERS = "saved_folders"
-    private val KEY_VOLUME = "saved_volume"
 
     override fun getFolders(): List<FolderInfo> {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
@@ -58,20 +59,39 @@ class AndroidFolderStorage(private val context: Context) : FolderStorage {
         return trimmed
     }
 
-    override fun getVolume(): Float {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T> get(key: String, defaultValue: T): T {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        return prefs.getFloat(KEY_VOLUME, 1.0f)
+        return when (defaultValue) {
+            is Boolean -> prefs.getBoolean(key, defaultValue) as T
+            is Float -> prefs.getFloat(key, defaultValue) as T
+            is Int -> prefs.getInt(key, defaultValue) as T
+            is Long -> prefs.getLong(key, defaultValue) as T
+            is ULong -> prefs.getLong(key, (defaultValue as ULong).toLong()).toULong() as T
+            is Color -> Color(prefs.getLong(key, (defaultValue as Color).value.toLong()).toULong()) as T
+            is String -> (prefs.getString(key, defaultValue) ?: defaultValue) as T
+            else -> defaultValue
+        }
     }
 
-    override fun saveVolume(volume: Float) {
-        val clamped = volume.coerceIn(0f, 1f)
+    override fun <T> save(key: String, value: T) {
         val prefs = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-        prefs.edit().putFloat(KEY_VOLUME, clamped).apply()
+        val editor = prefs.edit()
+        when (value) {
+            is Boolean -> editor.putBoolean(key, value)
+            is Float -> editor.putFloat(key, value)
+            is Int -> editor.putInt(key, value)
+            is Long -> editor.putLong(key, value)
+            is ULong -> editor.putLong(key, (value as ULong).toLong())
+            is Color -> editor.putLong(key, (value as Color).value.toLong())
+            is String -> editor.putString(key, value)
+        }
+        editor.apply()
     }
 }
 
 @Composable
-actual fun rememberFolderStorage(): FolderStorage {
+actual fun rememberDataStorage(): DataStorage {
     val context = LocalContext.current
-    return remember(context) { AndroidFolderStorage(context) }
+    return remember(context) { AndroidDataStorage(context) }
 }

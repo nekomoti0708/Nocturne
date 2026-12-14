@@ -53,7 +53,6 @@ import com.materialkolor.material3.DynamicMaterialTheme
 
 
 var MusicsUrl = ""
-fun getSeedColor(): Color {return Color(0x000000FF) }
 
 @Composable
 fun App() {
