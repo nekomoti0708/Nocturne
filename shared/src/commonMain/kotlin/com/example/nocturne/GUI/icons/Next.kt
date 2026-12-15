@@ -19,7 +19,6 @@ val Icons.Next: ImageVector
             viewportHeight = 24f
         ).apply {
             path(
-                fill = SolidColor(Color.White),
                 fillAlpha = 0f,
                 stroke = SolidColor(Color.Black),
                 strokeAlpha = 0f,
@@ -33,7 +32,6 @@ val Icons.Next: ImageVector
                 close()
             }
             path(
-                fill = SolidColor(Color.White),
                 fillAlpha = 0f,
                 stroke = SolidColor(Color.Black),
                 strokeAlpha = 0f,
