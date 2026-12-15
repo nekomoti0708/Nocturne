@@ -35,17 +35,13 @@ kotlin {
             implementation(libs.androidx.media3.session)
             implementation(libs.compose.uiToolingPreview)
             implementation(libs.compose.uiTooling)
-            implementation(libs.ktor.client.cio)
         }
         commonMain.dependencies {
             implementation("dev.chrisbanes.haze:haze:1.5.0")
             implementation("dev.chrisbanes.haze:haze-materials:1.5.0")
             implementation("com.materialkolor:material-kolor-material3:6.0.0")
             implementation("io.github.vinceglb:filekit-dialogs-compose:0.17.1")
-            implementation(libs.kotlinx.serialization.json)
-            implementation(libs.ktor.client.core)
-            implementation(libs.ktor.client.content.negotiation)
-            implementation(libs.ktor.serialization.kotlinx.json)
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.11.0")
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)

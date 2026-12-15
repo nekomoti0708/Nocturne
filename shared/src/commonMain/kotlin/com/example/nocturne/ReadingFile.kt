@@ -61,6 +61,7 @@ data class MediaItem(
 data class MusicMediaList(
     val name: String,
     val items: List<MediaItem> = emptyList(),
+    var last: String = "",                         // 最後に再生した音楽のパス
     var lastTime: Float = 0f                       // 最後に再生された音楽の時間
 ) {
     val allFiles: List<MediaItem>
