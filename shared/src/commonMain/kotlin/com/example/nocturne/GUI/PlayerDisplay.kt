@@ -159,8 +159,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
 
     val hazeState = remember { HazeState() }
-    var refreshTrigger by remember { mutableIntStateOf(0) }
-    val mediaFiles = rememberMusicMediaList(musicsUrl, refreshTrigger)
+    val mediaFiles = rememberMusicMediaList(musicsUrl)
     val dataStorage = rememberDataStorage()
     val scope = rememberCoroutineScope()
 
@@ -652,36 +651,16 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             }
 
-            // メディアダウンロード (左上)
-            Box(modifier = Modifier.fillMaxSize())
-            {
-                Column(
-                    horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxSize()
-                ) {
-                    Spacer(modifier = Modifier.height(35.dp))
-
-                    DownloadingMedia(
-                        url = "",
-                        path = musicsUrl,
-                        mediaFiles = mediaFiles,
-                        onDownloadComplete = {
-                            refreshTrigger++
-                        }
-                    )
-                }
-            }
-
-            // スリープモード (右上)
+            //スリープモード
             Box(modifier = Modifier.fillMaxSize())
             {
                 Column(
                     horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
                 ) {
-                    Spacer(modifier = Modifier.height(35.dp))
-
                     FilledTonalIconButton(
                         modifier = Modifier
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .padding(12.dp)
+                            .padding(top = 35.dp)
                             .size(40.dp),
                         onClick = { isShowSleepMode = !isShowSleepMode },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
@@ -1248,6 +1227,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 }
             }
 
+
+            DownloadingMedia()
         }
     }
 }

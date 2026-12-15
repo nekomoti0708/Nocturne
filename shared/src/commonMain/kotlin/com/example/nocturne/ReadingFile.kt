@@ -68,12 +68,12 @@ data class MusicMediaList(
 }
 
 @Composable
-fun rememberMusicMediaList(musicsUrl: String, refreshTrigger: Int = 0): MusicMediaList? {
-    var mediaFiles by remember(musicsUrl, refreshTrigger) {
+fun rememberMusicMediaList(musicsUrl: String): MusicMediaList? {
+    var mediaFiles by remember(musicsUrl) {
         mutableStateOf<MusicMediaList?>(null)
     }
 
-    LaunchedEffect(musicsUrl, refreshTrigger) {
+    LaunchedEffect(musicsUrl) {
         if (musicsUrl.isNotEmpty()) {
             withContext(Dispatchers.IO) {
                 // 1. まず JSON から読み込み（即座にUIへ反映）
