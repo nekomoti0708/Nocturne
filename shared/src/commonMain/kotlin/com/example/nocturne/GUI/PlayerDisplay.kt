@@ -56,9 +56,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -70,6 +71,7 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.components.CreateList
 import com.example.nocturne.GUI.components.CustomSlider
+import com.example.nocturne.GUI.components.DownloadingMedia
 import com.example.nocturne.GUI.components.SarchMediaFiles
 import com.example.nocturne.GUI.components.SettingDivider
 import com.example.nocturne.GUI.components.SettingRow
@@ -89,19 +91,24 @@ import com.example.nocturne.MediaItem
 import com.example.nocturne.MediaPlayer
 import com.example.nocturne.MusicMediaList
 import com.example.nocturne.PlayerController
+import com.example.nocturne.mergeMediaList
 import com.example.nocturne.models.PlayListItem
 import com.example.nocturne.rememberDataStorage
 import com.example.nocturne.rememberMusicMediaList
 import com.example.nocturne.rememberSettingState
 import com.example.nocturne.saveProfileToPath
+import com.example.nocturne.scanDirectory
 import com.materialkolor.material3.DynamicMaterialTheme
 import dev.chrisbanes.haze.HazeDefaults
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import io.github.vinceglb.filekit.PlatformFile
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 
 private fun Color.toHex(): String {
@@ -157,7 +164,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
 
     val hazeState = remember { HazeState() }
-    val mediaFiles = rememberMusicMediaList(musicsUrl)
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+    val mediaFiles = rememberMusicMediaList(musicsUrl, refreshTrigger)
     val dataStorage = rememberDataStorage()
     val scope = rememberCoroutineScope()
 
@@ -190,6 +198,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var isOpenMusics by remember { mutableStateOf(false) }
     var onMusicListHandle by remember { mutableStateOf(false) }
     var nowMusic by remember { mutableStateOf("") }
+
 
     var isDrag by remember { mutableStateOf(false) }
     var dragItem by remember { mutableStateOf<MediaItem?>(null) }
@@ -247,42 +256,97 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
         mutableStateOf(listOf<PlayListItem>())
     }
 
-    // mediaFilesが更新（マージ含む）された時にJSONを自動保存
-    LaunchedEffect(mediaFiles) {
-        mediaFiles?.let { profile ->
-            saveProfileToPath(musicsUrl, profile)
+    val allFiles = remember(mediaFiles) { mediaFiles?.allFiles ?: emptyList() }
+
+    // 有効なプレイリスト（チェック項目がある場合はそれら、全解除されている場合は全ファイル）を取得
+    fun getEffectiveList(): List<PlayListItem> {
+        return if (musicPlayList.isNotEmpty()) {
+            musicPlayList
+        } else {
+            allFiles.mapIndexed { index, file ->
+                PlayListItem(index = index, name = file.name, path = file.path)
+            }
         }
     }
 
-    // 再生完了時の処理 (ループおよびプレイリストの次の曲へ送り)
+    // 次の曲のパスを取得（途中でチェック解除された場合のリカバリー含む）
+    fun getNextTrackPath(): String {
+        val list = getEffectiveList()
+        if (list.isEmpty()) return ""
+
+        val currentIndex = list.indexOfFirst { it.path == nowMusic }
+        return if (currentIndex != -1) {
+            val nextIndex = (currentIndex + 1) % list.size
+            list[nextIndex].path
+        } else {
+            val deletedOriginalIndex = allFiles.indexOfFirst { it.path == nowMusic }
+            if (deletedOriginalIndex != -1) {
+                val nextItem = list.firstOrNull { it.index > deletedOriginalIndex } ?: list.first()
+                nextItem.path
+            } else {
+                list.first().path
+            }
+        }
+    }
+
+    // 前の曲のパスを取得（途中でチェック解除された場合のリカバリー含む）
+    fun getPrevTrackPath(): String {
+        val list = getEffectiveList()
+        if (list.isEmpty()) return ""
+
+        val currentIndex = list.indexOfFirst { it.path == nowMusic }
+        return if (currentIndex > 0) {
+            list[currentIndex - 1].path
+        } else if (currentIndex == 0) {
+            list.last().path
+        } else {
+            val deletedOriginalIndex = allFiles.indexOfFirst { it.path == nowMusic }
+            if (deletedOriginalIndex != -1) {
+                val prevItem = list.lastOrNull { it.index < deletedOriginalIndex } ?: list.last()
+                prevItem.path
+            } else {
+                list.last().path
+            }
+        }
+    }
+
+    // mediaFilesが更新された時にJSONを自動保存および初期選択・プレイリストを同期
+    LaunchedEffect(mediaFiles) {
+        mediaFiles?.let { profile ->
+            saveProfileToPath(musicsUrl, profile)
+
+            val currentAllFiles = profile.allFiles
+            if (currentAllFiles.isNotEmpty()) {
+                val checkedItems = currentAllFiles.mapIndexedNotNull { index, item ->
+                    if (item.isCheck) PlayListItem(
+                        index = index,
+                        name = item.name,
+                        path = item.path
+                    ) else null
+                }
+                musicPlayList = checkedItems
+            }
+        }
+    }
+
+    // 再生完了時の処理
     LaunchedEffect(PlayerController.isEnded) {
         if (PlayerController.isEnded) {
             if (isLoop) {
+                // 1曲リピート有効時: 現在の曲をリピート
                 PlayerController.seekTo(0L)
                 PlayerController.play()
             } else {
-                val currentList = musicPlayList.toList()
-                val allFiles = mediaFiles?.allFiles ?: emptyList()
-
-                if (currentList.isNotEmpty()) {
-                    val currentIndex = currentList.indexOfFirst { it.path == nowMusic }
-                    val nextItem = if (currentIndex != -1) {
-                        // 現在再生中の曲がプレイリストに残っている場合：次の曲へ
-                        val nextIndex = (currentIndex + 1) % currentList.size
-                        currentList[nextIndex]
+                // リピート無効時: チェックされた曲があれば次へ、なければ停止
+                if (musicPlayList.isNotEmpty()) {
+                    val nextPath = getNextTrackPath()
+                    if (nextPath.isNotEmpty()) {
+                        nowMusic = nextPath
                     } else {
-                        // 再生中の曲のチェックが外されていた場合：
-                        // 全ファイルリスト内の元の絶対インデックス(位置)を調べる
-                        val deletedOriginalIndex = allFiles.indexOfFirst { it.path == nowMusic }
-                        if (deletedOriginalIndex != -1) {
-                            // 元の位置よりも後ろにある最初のチェック済み曲を探す
-                            currentList.firstOrNull { it.index > deletedOriginalIndex }
-                                ?: currentList.first()
-                        } else {
-                            currentList.first()
-                        }
+                        PlayerController.pause()
                     }
-                    nowMusic = nextItem.path
+                } else {
+                    PlayerController.pause()
                 }
             }
         }
@@ -346,6 +410,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     }
                 })
         {
+
 
             // 画面全体
             Column(
@@ -448,20 +513,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
-
-                                ),
+                            ),
                             modifier = Modifier.padding(23.dp).fillMaxHeight().aspectRatio(1f),
                             contentPadding = PaddingValues(0.dp),
                             onClick = {
-                                if (musicPlayList.isNotEmpty()) {
-                                    val currentIndex =
-                                        musicPlayList.indexOfFirst { it.path == nowMusic }
-                                    val prevIndex = if (currentIndex > 0) {
-                                        currentIndex - 1
-                                    } else {
-                                        musicPlayList.size - 1
-                                    }
-                                    nowMusic = musicPlayList[prevIndex].path
+                                val prevPath = getPrevTrackPath()
+                                if (prevPath.isNotEmpty()) {
+                                    nowMusic = prevPath
                                 }
                             }) {
                             Icon(
@@ -469,8 +527,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize().padding(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurface,
-
-                                )
+                            )
                         }
 
                         //start stop
@@ -479,6 +536,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 if (PlayerController.isPlaying) {
                                     PlayerController.pause()
                                 } else {
+                                    if (PlayerController.isEnded || PlayerController.progress >= 0.99f || (PlayerController.durationMs > 0 && PlayerController.currentPositionMs >= PlayerController.durationMs - 500)) {
+                                        PlayerController.seekTo(0L)
+                                    }
                                     PlayerController.play()
                                 }
                             },
@@ -502,20 +562,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceContainer,
-
-                                ),
+                            ),
                             modifier = Modifier.padding(23.dp).fillMaxHeight().aspectRatio(1f),
                             contentPadding = PaddingValues(0.dp),
                             onClick = {
-                                if (musicPlayList.isNotEmpty()) {
-                                    val currentIndex =
-                                        musicPlayList.indexOfFirst { it.path == nowMusic }
-                                    val nextIndex = if (currentIndex != -1) {
-                                        (currentIndex + 1) % musicPlayList.size
-                                    } else {
-                                        0
-                                    }
-                                    nowMusic = musicPlayList[nextIndex].path
+                                val nextPath = getNextTrackPath()
+                                if (nextPath.isNotEmpty()) {
+                                    nowMusic = nextPath
                                 }
                             }) {
                             Icon(
@@ -523,8 +576,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 contentDescription = null,
                                 modifier = Modifier.fillMaxSize().padding(20.dp),
                                 tint = MaterialTheme.colorScheme.onSurface,
-
-                                )
+                            )
                         }
                     }
                     Row(
@@ -616,7 +668,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
             {
                 Column(
                     horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
-                ) {
+                )
+                {
                     FilledTonalIconButton(
                         modifier = Modifier
                             .padding(12.dp)
@@ -639,13 +692,16 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         Column(
                             modifier = Modifier
                                 .padding(end = 12.dp)
-                                .width(220.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .width(220.dp)        .clip(
+                                    shape = RoundedCornerShape(
+                                       16.dp
+                                    ))
                                 .background(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
                                         alpha = 0.95f
                                     )
                                 )
+
                                 .border(
                                     1.dp,
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
@@ -721,8 +777,32 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         }
                     }
                 }
-            }
 
+
+                Column(
+                    horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxSize()
+                ) {
+                    DownloadingMedia(
+                        path = musicsUrl,
+                        mediaFiles = mediaFiles,
+                        onDownloadComplete = {
+                            scope.launch(Dispatchers.IO) {
+                                try {
+                                    val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
+                                    mediaFiles?.let { profile ->
+                                        val mergedProfile = mergeMediaList(profile, scannedProfile)
+                                        saveProfileToPath(musicsUrl, mergedProfile)
+                                    }
+                                } catch (_: Exception) {}
+                                withContext(Dispatchers.Main) {
+                                    refreshTrigger++
+                                }
+                            }
+                        }
+                    )
+                }
+
+            }
 
             // 音楽リスト
             BoxWithConstraints(
@@ -748,7 +828,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 Column(
                     modifier = Modifier.fillMaxWidth().fillMaxHeight(0.726f)
                         .offset(y = if (offsetY < 0.dp) offsetY else 0.dp)
-                        .clip(RoundedCornerShape(bottomEnd = 26.dp, bottomStart = 26.dp))
                         .hazeEffect(
                             state = hazeState,
                             style = HazeDefaults.style(
@@ -781,10 +860,18 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         modifier = Modifier.fillMaxWidth().height(50.dp)
                     )
                     if (isSarchMode) {
+                        val focusRequester = remember { FocusRequester() }
+
+                        //フォーカスを要求
+                        LaunchedEffect(Unit) {
+                            focusRequester.requestFocus()
+                        }
+
+
                         TextField(
                             state = SarchText,
                             lineLimits = TextFieldLineLimits.SingleLine,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
                             placeholder = { Text(text = "検索...") },
                             suffix = {
                                 Box(
@@ -812,11 +899,6 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 lazyColumnTopY = coordinates.positionInWindow().y
                                 lazyColumnHeight = coordinates.size.height.toFloat()
                             }
-                            .border(
-                                3.dp,
-                                MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.5f),
-                                RectangleShape
-                            )
                     ) {
 
                         item {
@@ -834,6 +916,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                                 CreateList(
                                     mediaList,
+                                    nowMusic,
                                     onItemCheckedChange = { _, item, isChecked ->
                                         item.isCheck = isChecked
                                         val allFiles = mediaFiles.allFiles
@@ -900,8 +983,14 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     ) {
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()
+                                .fillMaxSize()  .clip(
+                                    shape = RoundedCornerShape(
+                                        bottomStart = 20.dp,
+                                        bottomEnd = 20.dp
+                                    )
+                                )
                                 .background(color = MaterialTheme.colorScheme.surfaceVariant)
+
                                 .pointerInput(Unit) {
                                     awaitEachGesture {
                                         awaitFirstDown()
@@ -1129,7 +1218,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         item {
                             SettingRow(
                                 title = "色味",
-                                subtitle = "シードカラー (例: #6750A4)",
+                                subtitle = "シードカラー",
                                 onReset = {
                                     seedColor = Color(0xFF6750A4)
                                 }

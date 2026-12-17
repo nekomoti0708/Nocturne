@@ -8,11 +8,13 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -39,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -54,6 +57,7 @@ import com.example.nocturne.MusicMediaList
 @Composable
 fun CreateList(
     mediaList: MusicMediaList,
+    nowMedia: String = "",
     onItemCheckedChange: (currentIndex: Int, item: MediaItem, isChecked: Boolean) -> Unit,
     ChengeMusic: (String) -> Unit,
     MusicList: (Boolean) -> Unit,
@@ -77,6 +81,7 @@ fun CreateList(
                 val currentIndex = fileCounter++
                 var isLongPressingFile by remember { mutableStateOf(false) }
                 val interactionSource = remember { MutableInteractionSource() }
+                val isCurrentPlaying = currentItem.path == nowMedia && nowMedia.isNotEmpty()
 
                 Row(
                     modifier = Modifier.fillMaxWidth().height(40.dp)
@@ -84,94 +89,116 @@ fun CreateList(
                     var isHovered by remember { mutableStateOf(false) }
                     var itemTopY by remember { mutableFloatStateOf(0f) }
 
-                    Row(
-                        modifier = Modifier.fillMaxSize().padding(3.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .onGloballyPositioned { itemTopY = it.positionInWindow().y }
-                            .indication(
-                                interactionSource,
-                                ripple(color = MaterialTheme.colorScheme.primary)
-                            ).pointerInput(currentItem.path) {
-                                detectTapGestures(
-                                    onPress = { offset ->
-                                        onItemTouchYChanged?.invoke(itemTopY + offset.y)
-                                        val press = PressInteraction.Press(offset)
-                                        interactionSource.emit(press)
-                                        try {
-                                            val released = tryAwaitRelease()
-                                            if (released) {
-                                                interactionSource.emit(
-                                                    PressInteraction.Release(
-                                                        press
+                    Box(
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxSize().padding(3.dp)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(
+                                    if (isCurrentPlaying) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                                    else Color.Transparent
+                                )
+                                .onGloballyPositioned { itemTopY = it.positionInWindow().y }
+                                .indication(
+                                    interactionSource,
+                                    ripple(color = MaterialTheme.colorScheme.primary)
+                                ).pointerInput(currentItem.path) {
+                                    detectTapGestures(
+                                        onPress = { offset ->
+                                            onItemTouchYChanged?.invoke(itemTopY + offset.y)
+                                            val press = PressInteraction.Press(offset)
+                                            interactionSource.emit(press)
+                                            try {
+                                                val released = tryAwaitRelease()
+                                                if (released) {
+                                                    interactionSource.emit(
+                                                        PressInteraction.Release(
+                                                            press
+                                                        )
                                                     )
-                                                )
-                                                if (isLongPressingFile) {
+                                                    if (isLongPressingFile) {
+                                                        isLongPressingFile = false
+                                                        onFileLongClickEnd?.invoke(currentItem)
+                                                    }
+                                                } else {
+                                                    interactionSource.emit(
+                                                        PressInteraction.Cancel(
+                                                            press
+                                                        )
+                                                    )
                                                     isLongPressingFile = false
-                                                    onFileLongClickEnd?.invoke(currentItem)
                                                 }
-                                            } else {
-                                                interactionSource.emit(
-                                                    PressInteraction.Cancel(
-                                                        press
-                                                    )
-                                                )
+                                            } catch (_: Exception) {
+                                                interactionSource.emit(PressInteraction.Cancel(press))
                                                 isLongPressingFile = false
                                             }
-                                        } catch (_: Exception) {
-                                            interactionSource.emit(PressInteraction.Cancel(press))
-                                            isLongPressingFile = false
-                                        }
-                                    },
-                                    onTap = { _ ->
-                                        ChengeMusic(currentItem.path)
-                                        MusicList(false)
-                                        onFileClick?.invoke(currentItem)
-                                    },
-                                    onLongPress = { _ ->
-                                        isLongPressingFile = true
-                                        onFileLongClick?.invoke(currentItem)
-                                    },
+                                        },
+                                        onTap = { _ ->
+                                            ChengeMusic(currentItem.path)
+                                            MusicList(false)
+                                            onFileClick?.invoke(currentItem)
+                                        },
+                                        onLongPress = { _ ->
+                                            isLongPressingFile = true
+                                            onFileLongClick?.invoke(currentItem)
+                                        },
 
-                                    )
-                            }
-                            .pointerInput(Unit) {
-                                awaitPointerEventScope {
-                                    while (true) {
-                                        val event = awaitPointerEvent()
+                                        )
+                                }
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
 
-                                        when (event.type) {
-                                            PointerEventType.Enter -> isHovered = true
-                                            PointerEventType.Exit -> isHovered = false
+                                            when (event.type) {
+                                                PointerEventType.Enter -> isHovered = true
+                                                PointerEventType.Exit -> isHovered = false
+                                            }
                                         }
                                     }
-                                }
-                            }.padding(4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Start
-                    ) {
-                        Icon(
-                            imageVector = Icons.MusicIcon,
-                            contentDescription = null,
-                            modifier = Modifier.padding(3.dp).fillMaxHeight(),
-                            tint = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = currentItem.name,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            overflow = TextOverflow.Ellipsis,
-                            maxLines = 1,
-                            modifier = Modifier
-                                .weight(1f)
-                                .padding(horizontal = 4.dp)
-                        )
-                        Checkbox(
-                            checked = currentItem.isCheck,
-                            onCheckedChange = { isChecked ->
-                                onItemCheckedChange(currentIndex, currentItem, isChecked)
-                            },
-                            enabled = true
-                        )
+                                }.padding(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Icon(
+                                imageVector = Icons.MusicIcon,
+                                contentDescription = null,
+                                modifier = Modifier.padding(3.dp).fillMaxHeight(),
+                                tint = if (isCurrentPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = currentItem.name,
+                                color = if (isCurrentPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
+                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 4.dp)
+                            )
+                            Checkbox(
+                                checked = currentItem.isCheck,
+                                onCheckedChange = { isChecked ->
+                                    onItemCheckedChange(currentIndex, currentItem, isChecked)
+                                },
+                                enabled = true
+                            )
 
+                        }
+
+                        if (isCurrentPlaying) {
+                            Column(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .background(color = MaterialTheme.colorScheme.primary)
+                                )
+                            }
+                        }
                     }
                 }
 
