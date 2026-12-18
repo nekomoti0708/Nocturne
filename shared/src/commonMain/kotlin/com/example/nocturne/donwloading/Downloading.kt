@@ -104,7 +104,7 @@ suspend fun listenToSseProgress(
 /**
  * Termux で python -c から FastAPI + yt-dlp + SSE を起動するためのコマンド文字列を生成
  * SyntaxErrorを防ぐためBase64エンコードで安全に実行
- * エラー時はエラーメッセージを整形して送信
+ * FFmpegでの動画・音声結合(postprocess)完了後にfinishedイベントを発行
  */
 fun buildFastApiPythonCommand(
     youtubeUrl: String,
@@ -143,12 +143,15 @@ def progress_hook(d):
     if d.get('status') == 'downloading':
         total = d.get('total_bytes') or d.get('total_bytes_estimate') or 1
         downloaded = d.get('downloaded_bytes', 0)
-        p = min(1.0, max(0.0, downloaded / float(total)))
+        p = min(0.99, max(0.0, downloaded / float(total)))
         speed = d.get('_speed_str', '').strip()
         fn = d.get('filename', '')
         push_event({"status": "downloading", "progress": p, "speed": speed, "filename": fn})
-    elif d.get('status') == 'finished':
-        push_event({"status": "finished", "progress": 1.0, "filename": d.get('filename', '')})
+
+def postprocessor_hook(d):
+    if d.get('status') == 'finished':
+        fn = d.get('info_dict', {}).get('_filename', '')
+        push_event({"status": "finished", "progress": 1.0, "filename": fn})
 
 @app.get("/events")
 async def events():
@@ -168,6 +171,7 @@ def run_dl():
         'outtmpl': os.path.join(save_dir, '%(title)s.%(ext)s'),
         'windowsfilenames': False,
         'progress_hooks': [progress_hook],
+        'postprocessor_hooks': [postprocessor_hook],
     }
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:

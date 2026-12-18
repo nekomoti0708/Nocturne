@@ -90,10 +90,10 @@ fun rememberMusicMediaList(musicsUrl: String, refreshTrigger: Int = 0): MusicMed
                 if (loadedProfile != null) {
                     mediaFiles = loadedProfile
 
-                    // 2. バックグラウンドでスキャンし、新ファイル/新フォルダが存在する場合のみ増分追加して更新
+                    // 2. バックグラウンドでスキャンし、追加または削除の差分がある場合のみ更新
                     try {
                         val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
-                        if (hasNewMediaItems(loadedProfile, scannedProfile)) {
+                        if (hasMediaListChanged(loadedProfile, scannedProfile)) {
                             val mergedProfile = mergeMediaList(loadedProfile, scannedProfile)
                             mediaFiles = mergedProfile
                             saveProfileToPath(musicsUrl, mergedProfile)
@@ -115,41 +115,49 @@ fun rememberMusicMediaList(musicsUrl: String, refreshTrigger: Int = 0): MusicMed
 }
 
 /**
- * スキャン結果(scanned)の中に、既存データ(existing)に含まれていない新規ファイル/フォルダが存在するかチェック
+ * ディスク上のスキャン結果(scanned)と既存データ(existing)を比較し、
+ * ファイル・フォルダの追加または削除の変更があるかチェック
  */
-fun hasNewMediaItems(existing: MusicMediaList, scanned: MusicMediaList): Boolean {
+fun hasMediaListChanged(existing: MusicMediaList, scanned: MusicMediaList): Boolean {
     val existingPaths = HashSet<String>()
-    fun collectPaths(items: List<MediaItem>) {
+    fun collectExisting(items: List<MediaItem>) {
         for (item in items) {
             existingPaths.add(item.path)
             if (item.isDirectory) {
-                collectPaths(item.items)
+                collectExisting(item.items)
             }
         }
     }
-    collectPaths(existing.items)
+    collectExisting(existing.items)
 
-    fun containsNew(items: List<MediaItem>): Boolean {
+    val scannedPaths = HashSet<String>()
+    fun collectScanned(items: List<MediaItem>) {
         for (item in items) {
-            if (item.path !in existingPaths) return true
-            if (item.isDirectory && containsNew(item.items)) return true
+            scannedPaths.add(item.path)
+            if (item.isDirectory) {
+                collectScanned(item.items)
+            }
         }
-        return false
     }
-    return containsNew(scanned.items)
+    collectScanned(scanned.items)
+
+    return existingPaths != scannedPaths
 }
 
 /**
  * 既存データ(existing)の並び順・状態(isOpen, isCheck等)を完全に保持したまま、
- * 新しく発見されたファイル/フォルダのみを増分追加(インクリメンタルマージ)する
+ * ディスク上の追加(新規ファイル)および削除(削除されたファイル)を完全同期(マージ)する
  */
 fun mergeMediaList(
     existing: MusicMediaList,
     scanned: MusicMediaList
 ): MusicMediaList {
+    val scannedPaths = HashSet<String>()
     val scannedMap = mutableMapOf<String, MediaItem>()
+
     fun collectScanned(items: List<MediaItem>) {
         for (item in items) {
+            scannedPaths.add(item.path)
             scannedMap[item.path] = item
             if (item.isDirectory) {
                 collectScanned(item.items)
@@ -158,26 +166,28 @@ fun mergeMediaList(
     }
     collectScanned(scanned.items)
 
-    fun mergeItems(existingItems: List<MediaItem>, scannedSubList: List<MediaItem>): List<MediaItem> {
+    fun syncItems(existingItems: List<MediaItem>, scannedSubList: List<MediaItem>): List<MediaItem> {
         val existingPaths = existingItems.map { it.path }.toSet()
+        val scannedSubMap = scannedSubList.associateBy { it.path }
         val result = mutableListOf<MediaItem>()
 
-        // 1. 既存のアイテムとその状態をそのまま維持
+        // 1. 既存アイテムのうち、ディスク上に残っているものを保持（削除されたファイルは自動除外）
         for (existingItem in existingItems) {
-            if (existingItem.isFile) {
-                result.add(existingItem)
-            } else {
-                // ディレクトリの場合は子要素の差分を再帰マージ
-                val scannedSub = scannedMap[existingItem.path]?.items ?: emptyList()
-                val mergedChildren = mergeItems(existingItem.items, scannedSub)
-                result.add(existingItem.copy(items = mergedChildren).apply {
-                    isOpen = existingItem.isOpen
-                    isCheck = existingItem.isCheck
-                })
+            if (existingItem.path in scannedPaths) {
+                if (existingItem.isFile) {
+                    result.add(existingItem)
+                } else {
+                    val scannedChildren = scannedSubMap[existingItem.path]?.items ?: emptyList()
+                    val syncedChildren = syncItems(existingItem.items, scannedChildren)
+                    result.add(existingItem.copy(items = syncedChildren).apply {
+                        isOpen = existingItem.isOpen
+                        isCheck = existingItem.isCheck
+                    })
+                }
             }
         }
 
-        // 2. 新しく見つかったファイル/フォルダのみを追加
+        // 2. 新しく追加されたファイル/フォルダを最後に追加
         for (scannedItem in scannedSubList) {
             if (scannedItem.path !in existingPaths) {
                 result.add(scannedItem)
@@ -187,12 +197,13 @@ fun mergeMediaList(
         return result
     }
 
-    val mergedItems = mergeItems(existing.items, scanned.items)
-    return existing.copy(items = mergedItems)
+    val syncedItems = syncItems(existing.items, scanned.items)
+    return existing.copy(items = syncedItems)
 }
 
 /**
  * コルーチン並列（マルチスレッド）高速フォルダスキャン
+ * ※yt-dlpやFFmpegの結合中一時ファイル(.part, .ytdl, .fXXX.)を自動フィルタリングして除外
  */
 suspend fun scanDirectory(
     directory: PlatformFile
@@ -211,7 +222,6 @@ suspend fun scanDirectory(
     for (file in fileList) {
         val isDir = try { file.isDirectory() } catch (_: Exception) { false }
         if (isDir) {
-            // ディレクトリごとに並列非同期タスク(async)を起動
             dirTasks.add(async(Dispatchers.IO) {
                 val subDirectory = scanDirectory(file)
                 if (subDirectory.items.isNotEmpty()) {
@@ -225,8 +235,19 @@ suspend fun scanDirectory(
                 } else null
             })
         } else {
+            val fileName = file.name.lowercase()
             val ext = try { file.extension.lowercase() } catch (_: Exception) { "" }
-            if (ext in supportedExtensions) {
+
+            // yt-dlpやFFmpegの結合中一時ファイル (.part, .ytdl, .temp, .f137. 等) を除外
+            val isTempFile = fileName.endsWith(".part") ||
+                    fileName.endsWith(".ytdl") ||
+                    fileName.endsWith(".temp") ||
+                    fileName.contains(".f1") ||
+                    fileName.contains(".f2") ||
+                    fileName.contains(".f3") ||
+                    fileName.matches(Regex(".*\\.f[0-9]+\\.[a-zA-Z0-9]+$"))
+
+            if (!isTempFile && ext in supportedExtensions) {
                 fileItems.add(
                     MediaItem(
                         name = file.name,
@@ -239,10 +260,7 @@ suspend fun scanDirectory(
         }
     }
 
-    // 全ての非同期ディレクトリスキャン完了を待機
     val folderItems = dirTasks.awaitAll().filterNotNull()
-
-    // フォルダ優先、名前順で整列
     val sortedItems = (folderItems + fileItems).sortedWith(
         compareBy<MediaItem> { it.isFile }.thenBy { it.name.lowercase() }
     )

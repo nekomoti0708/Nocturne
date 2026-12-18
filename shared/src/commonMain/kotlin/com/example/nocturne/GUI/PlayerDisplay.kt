@@ -10,6 +10,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -77,6 +78,7 @@ import com.example.nocturne.GUI.components.SarchMediaFiles
 import com.example.nocturne.GUI.components.SettingDivider
 import com.example.nocturne.GUI.components.SettingRow
 import com.example.nocturne.GUI.components.SettingSectionHeader
+import com.example.nocturne.GUI.components.rememberDownloadState
 import com.example.nocturne.GUI.icons.Back
 import com.example.nocturne.GUI.icons.Eq
 import com.example.nocturne.GUI.icons.Folder
@@ -160,6 +162,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     val hazeState = remember { HazeState() }
     val dataStorage = rememberDataStorage()
+    val downloadState = rememberDownloadState()
     var refreshTrigger by remember { mutableIntStateOf(0) }
     val mediaFiles = rememberMusicMediaList(musicsUrl, refreshTrigger)
 
@@ -734,7 +737,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                     RoundedCornerShape(16.dp)
                                 )
-                                .padding(14.dp),
+                                .padding(14.dp)
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {},
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -820,6 +827,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         DownloadingMediaCard(
                             path = musicsUrl,
                             mediaFiles = mediaFiles,
+                            downloadState = downloadState,
                             onDownloadComplete = {
                                 scope.launch(Dispatchers.IO) {
                                     try {

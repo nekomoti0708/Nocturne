@@ -3,6 +3,7 @@ package com.example.nocturne.GUI.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,14 +49,99 @@ import com.example.nocturne.GUI.icons.Folder2
 import com.example.nocturne.GUI.icons.Icons
 import com.example.nocturne.MediaItem
 import com.example.nocturne.MusicMediaList
+import com.example.nocturne.TermuxLauncher
 import com.example.nocturne.donwloading.DownloadProgress
 import com.example.nocturne.donwloading.buildFastApiPythonCommand
 import com.example.nocturne.donwloading.listenToSseProgress
 import com.example.nocturne.rememberTermuxLauncher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 private data class FolderOption(val displayName: String, val fullPath: String)
+
+/**
+ * UIの開閉にかかわらずバックグラウンドでダウンロード処理と進行状況を保持するStateクラス
+ */
+class DownloadState(private val termuxLauncher: TermuxLauncher) {
+    var statusState by mutableStateOf("idle") // "idle", "updating", "server", "downloading", "finished", "error"
+    var statusText by mutableStateOf("")
+    var progressValue by mutableFloatStateOf(0f)
+    var speedText by mutableStateOf("")
+
+    private var downloadJob: Job? = null
+
+    fun startDownload(
+        url: String,
+        savePath: String,
+        extraArgs: String,
+        scope: CoroutineScope,
+        onDownloadComplete: (() -> Unit)? = null
+    ) {
+        if (url.isBlank() || savePath.isBlank() || statusState == "downloading") return
+
+        downloadJob?.cancel()
+        downloadJob = scope.launch {
+            progressValue = 0f
+            speedText = ""
+            statusText = ""
+
+            // 1. pip で yt-dlp / fastapi / uvicorn の更新確認
+            statusState = "updating"
+            termuxLauncher.runBashCommand("pip install -U yt-dlp fastapi uvicorn", inBackground = true)
+            delay(3000L)
+
+            // 2. Base64エンコード済みの python -c で FastAPI サーバーをバックグラウンド起動
+            statusState = "server"
+            val cmd = buildFastApiPythonCommand(url, savePath, extraArgs)
+            termuxLauncher.runBashCommand(cmd, inBackground = true)
+
+            // 3. サーバー起動待機後、SSE 受信開始
+            statusState = "downloading"
+            var connected = false
+            var lastException: Exception? = null
+
+            for (attempt in 1..10) {
+                delay(1000L)
+                try {
+                    listenToSseProgress { pObj: DownloadProgress ->
+                        connected = true
+                        progressValue = pObj.progress
+                        speedText = pObj.speed
+                        if (pObj.status == "downloading") {
+                            statusState = "downloading"
+                        } else if (pObj.status == "finished") {
+                            statusState = "finished"
+                            progressValue = 1.0f
+                            onDownloadComplete?.invoke()
+                        } else if (pObj.status == "error") {
+                            statusState = "error"
+                            statusText = pObj.errorMessage.ifEmpty { "ダウンロードエラーが発生しました" }
+                        }
+                    }
+                    if (connected) break
+                } catch (e: Exception) {
+                    lastException = e
+                }
+            }
+
+            if (!connected && statusState != "finished" && statusState != "error") {
+                statusState = "error"
+                statusText = lastException?.message ?: "Termuxサーバーとの通信に失敗しました"
+            }
+        }
+    }
+}
+
+/**
+ * DownloadState を保持・生成する Composable 関数
+ */
+@Composable
+fun rememberDownloadState(): DownloadState {
+    val termuxLauncher = rememberTermuxLauncher()
+    return remember { DownloadState(termuxLauncher) }
+}
 
 /**
  * ダウンロードボタン アイコンコンポーネント
@@ -93,12 +179,11 @@ fun DownloadingMediaCard(
     url: String = "",
     path: String = "",
     mediaFiles: MusicMediaList? = null,
+    downloadState: DownloadState = rememberDownloadState(),
     onDownloadComplete: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val termuxLauncher = rememberTermuxLauncher()
     val scope = rememberCoroutineScope()
-
     var isFolderMenuExpanded by remember { mutableStateOf(false) }
 
     // 入力状態
@@ -137,12 +222,6 @@ fun DownloadingMediaCard(
         }
     }
 
-    // ダウンロード状態
-    var statusState by remember { mutableStateOf("idle") }
-    var statusText by remember { mutableStateOf("") }
-    var progressValue by remember { mutableFloatStateOf(0f) }
-    var speedText by remember { mutableStateOf("") }
-
     Column(
         modifier = modifier
             .padding(start = 12.dp)
@@ -154,7 +233,11 @@ fun DownloadingMediaCard(
                 MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 RoundedCornerShape(16.dp)
             )
-            .padding(16.dp),
+            .padding(16.dp)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null
+            ) {},
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -243,25 +326,25 @@ fun DownloadingMediaCard(
             placeholder = { Text("追加引数 (例: -f bestaudio)") }
         )
 
-        // 進捗表示
-        if (statusState != "idle") {
+        // 進捗表示 (DownloadState の状態を参照)
+        if (downloadState.statusState != "idle") {
             Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = when (statusState) {
+                text = when (downloadState.statusState) {
                     "updating" -> "yt-dlp & 依存ライブラリ更新中..."
                     "server" -> "サーバー起動中..."
-                    "downloading" -> "ダウンロード中 ${(progressValue * 100).toInt()}% $speedText"
+                    "downloading" -> "ダウンロード中 ${(downloadState.progressValue * 100).toInt()}% ${downloadState.speedText}"
                     "finished" -> "ダウンロード完了！"
-                    "error" -> if (statusText.isNotEmpty()) "エラー: $statusText" else "エラーが発生しました"
-                    else -> statusText
+                    "error" -> if (downloadState.statusText.isNotEmpty()) "エラー: ${downloadState.statusText}" else "エラーが発生しました"
+                    else -> downloadState.statusText
                 },
                 style = MaterialTheme.typography.bodySmall,
-                color = if (statusState == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                color = if (downloadState.statusState == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Medium
             )
 
             LinearProgressIndicator(
-                progress = { if (statusState == "updating" || statusState == "server") 0.5f else progressValue },
+                progress = { if (downloadState.statusState == "updating" || downloadState.statusState == "server") 0.5f else downloadState.progressValue },
                 modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                 color = MaterialTheme.colorScheme.primary,
                 trackColor = MaterialTheme.colorScheme.surfaceVariant
@@ -275,54 +358,13 @@ fun DownloadingMediaCard(
                 val inputPath = pathState.text.toString().trim()
                 val inputExtraArgs = extraArgsState.text.toString().trim()
 
-                if (inputUrl.isNotEmpty() && inputPath.isNotEmpty() && statusState != "downloading") {
-                    scope.launch {
-                        progressValue = 0f
-                        speedText = ""
-                        statusText = ""
-
-                        statusState = "updating"
-                        termuxLauncher.runBashCommand("pip install -U yt-dlp fastapi uvicorn", inBackground = true)
-                        delay(3000L)
-
-                        statusState = "server"
-                        val cmd = buildFastApiPythonCommand(inputUrl, inputPath, inputExtraArgs)
-                        termuxLauncher.runBashCommand(cmd, inBackground = true)
-
-                        statusState = "downloading"
-                        var connected = false
-                        var lastException: Exception? = null
-
-                        for (attempt in 1..10) {
-                            delay(1000L)
-                            try {
-                                listenToSseProgress { pObj: DownloadProgress ->
-                                    connected = true
-                                    progressValue = pObj.progress
-                                    speedText = pObj.speed
-                                    if (pObj.status == "downloading") {
-                                        statusState = "downloading"
-                                    } else if (pObj.status == "finished") {
-                                        statusState = "finished"
-                                        progressValue = 1.0f
-                                        onDownloadComplete?.invoke()
-                                    } else if (pObj.status == "error") {
-                                        statusState = "error"
-                                        statusText = pObj.errorMessage.ifEmpty { "ダウンロードエラーが発生しました" }
-                                    }
-                                }
-                                if (connected) break
-                            } catch (e: Exception) {
-                                lastException = e
-                            }
-                        }
-
-                        if (!connected && statusState != "finished" && statusState != "error") {
-                            statusState = "error"
-                            statusText = lastException?.message ?: "Termuxサーバーとの通信に失敗しました"
-                        }
-                    }
-                }
+                downloadState.startDownload(
+                    url = inputUrl,
+                    savePath = inputPath,
+                    extraArgs = inputExtraArgs,
+                    scope = scope,
+                    onDownloadComplete = onDownloadComplete
+                )
             },
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(10.dp),
@@ -331,7 +373,7 @@ fun DownloadingMediaCard(
                 contentColor = MaterialTheme.colorScheme.onPrimary
             )
         ) {
-            Text(if (statusState == "downloading") "ダウンロード中..." else "ダウンロード開始")
+            Text(if (downloadState.statusState == "downloading") "ダウンロード中..." else "ダウンロード開始")
         }
     }
 }
@@ -347,6 +389,7 @@ fun DownloadingMedia(
     onDownloadComplete: (() -> Unit)? = null
 ) {
     var isExpanded by remember { mutableStateOf(false) }
+    val downloadState = rememberDownloadState()
 
     Column(
         horizontalAlignment = Alignment.Start
@@ -360,6 +403,7 @@ fun DownloadingMedia(
                 url = url,
                 path = path,
                 mediaFiles = mediaFiles,
+                downloadState = downloadState,
                 onDownloadComplete = onDownloadComplete
             )
         }
