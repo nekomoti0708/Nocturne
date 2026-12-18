@@ -26,52 +26,42 @@ data class DownloadProgress(
 )
 
 /**
- * Android SAF の Content URI (例: content://.../primary%3ADocuments%2Fmusic/document/primary%3ADocuments%2Fmusic%2F%E3%83%9C%E3%82%AB%E3%83%AD) や
- * エンコードされたパスを Termux / POSIX パス (例: /storage/emulated/0/Documents/music/ボカロ) に完璧に変換するヘルパー関数
+ * 入力されたパス（SAF Content URI、相対パス、絶対パス等）を解析し、
+ * Termuxで直接利用可能な正規化された絶対POSIXパスを生成する
  */
 fun formatPosixPath(path: String): String {
-    if (path.isBlank() || path == "null") return "/storage/emulated/0/Download"
+    if (path.isBlank() || path == "null") {
+        return "/storage/emulated/0/Download"
+    }
 
-    var decoded = path
-    if (decoded.startsWith("content://")) {
-        // URLデコード (例: %E3%83%9C%E3%82%AB%E3%83%AD -> ボカロ)
-        decoded = try {
-            decoded.decodeURLQueryComponent()
-        } catch (_: Exception) {
-            decoded.replace("%3A", ":").replace("%3a", ":").replace("%2F", "/").replace("%2f", "/")
-        }
+    // 1. URLデコード (%3A -> :, %2F -> / など)
+    val decoded = try {
+        path.decodeURLQueryComponent().substringBefore("?")
+    } catch (_: Exception) {
+        path.substringBefore("?")
+    }
 
-        // 最後の primary: または raw: 以降の相対パスを抽出（document/primary: などの重複を除去）
-        decoded = when {
+    // 2. SAF Content URI の場合、実際の相対パス部を抽出
+    val rawPath = if (decoded.startsWith("content://")) {
+        when {
             decoded.contains("primary:") -> decoded.substringAfterLast("primary:")
             decoded.contains("raw:") -> decoded.substringAfterLast("raw:")
             else -> decoded.substringAfterLast("/")
         }
     } else {
-        decoded = try {
-            decoded.decodeURLQueryComponent()
-        } catch (_: Exception) {
-            decoded
-        }
+        decoded
     }
 
-    decoded = decoded.substringBefore("?")
-    var cleanPath = decoded.replace(Regex("/+"), "/")
-
-    cleanPath = cleanPath.trimStart('/')
-    if (cleanPath.startsWith("storage/emulated/0/")) {
-        cleanPath = "/" + cleanPath
-    } else if (cleanPath.startsWith("sdcard/")) {
-        cleanPath = "/storage/emulated/0/" + cleanPath.removePrefix("sdcard/")
-    } else {
-        cleanPath = "/storage/emulated/0/" + cleanPath
+    // 3. パスのトリミングと絶対POSIXパスへの整形
+    val trimmed = rawPath.trim('/')
+    val posixPath = when {
+        trimmed.startsWith("storage/emulated/0") -> "/$trimmed"
+        trimmed.startsWith("sdcard") -> "/storage/emulated/0/" + trimmed.removePrefix("sdcard").trimStart('/')
+        trimmed.startsWith("data/data/com.termux") -> "/$trimmed"
+        else -> "/storage/emulated/0/$trimmed"
     }
 
-    while (cleanPath.contains("/storage/emulated/0/storage/emulated/0/")) {
-        cleanPath = cleanPath.replace("/storage/emulated/0/storage/emulated/0/", "/storage/emulated/0/")
-    }
-
-    return cleanPath.trimEnd('/')
+    return posixPath.trimEnd('/')
 }
 
 /**
