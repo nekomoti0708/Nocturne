@@ -78,6 +78,7 @@ import com.example.nocturne.GUI.components.SettingDivider
 import com.example.nocturne.GUI.components.SettingRow
 import com.example.nocturne.GUI.components.SettingSectionHeader
 import com.example.nocturne.GUI.icons.Back
+import com.example.nocturne.GUI.icons.Eq
 import com.example.nocturne.GUI.icons.Folder
 import com.example.nocturne.GUI.icons.Home
 import com.example.nocturne.GUI.icons.Icons
@@ -191,6 +192,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var openSettings by remember { mutableStateOf(false) }
     var isShowSleepMode by remember { mutableStateOf(false) }
     var isShowDownloading by remember { mutableStateOf(false) }
+    var isShowEq by remember { mutableStateOf(false) }
 
     // スリープタイマー
     var sleepTimerText by remember { mutableStateOf("30") }
@@ -631,6 +633,28 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                         }
 
+                        //eq
+                        Button(
+                            onClick = {
+                                isShowEq = !isShowEq
+                            },
+
+                            shape = CircleShape,
+                            modifier = Modifier.size(55.dp),
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            )
+                        ) {
+                            Icon(
+                                imageVector = Icons.Eq,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize().padding(10.dp),
+                                tint = MaterialTheme.colorScheme.onSurface
+                            )
+
+                        }
+
                         //home
                         Button(
                             onClick = {
@@ -674,8 +698,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             .padding(12.dp)
                             .padding(top = 35.dp)
                             .size(40.dp),
-                        onClick = { isShowSleepMode = !isShowSleepMode
-                        isShowDownloading = false},
+                        onClick = {
+                            isShowSleepMode = !isShowSleepMode
+                            isShowDownloading = false
+                        },
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface
@@ -692,10 +718,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         Column(
                             modifier = Modifier
                                 .padding(end = 12.dp)
-                                .width(220.dp)        .clip(
+                                .width(220.dp).clip(
                                     shape = RoundedCornerShape(
-                                       16.dp
-                                    ))
+                                        16.dp
+                                    )
+                                )
                                 .background(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
                                         alpha = 0.95f
@@ -783,8 +810,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxSize()
                 ) {
                     DownloadingMediaButton(
-                        onClick = { isShowDownloading = !isShowDownloading
-                        isShowSleepMode = false}
+                        onClick = {
+                            isShowDownloading = !isShowDownloading
+                            isShowSleepMode = false
+                        }
                     )
 
                     if (isShowDownloading) {
@@ -796,10 +825,12 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                     try {
                                         val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
                                         mediaFiles?.let { profile ->
-                                            val mergedProfile = mergeMediaList(profile, scannedProfile)
+                                            val mergedProfile =
+                                                mergeMediaList(profile, scannedProfile)
                                             saveProfileToPath(musicsUrl, mergedProfile)
                                         }
-                                    } catch (_: Exception) {}
+                                    } catch (_: Exception) {
+                                    }
                                     withContext(Dispatchers.Main) {
                                         refreshTrigger++
                                     }
@@ -990,7 +1021,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     ) {
                         Column(
                             modifier = Modifier
-                                .fillMaxSize()  .clip(
+                                .fillMaxSize().clip(
                                     shape = RoundedCornerShape(
                                         bottomStart = 20.dp,
                                         bottomEnd = 20.dp
