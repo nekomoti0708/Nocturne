@@ -44,7 +44,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.icons.Download
-import com.example.nocturne.GUI.icons.Folder
+import com.example.nocturne.GUI.icons.Folder2
 import com.example.nocturne.GUI.icons.Icons
 import com.example.nocturne.MediaItem
 import com.example.nocturne.MusicMediaList
@@ -57,23 +57,56 @@ import kotlinx.coroutines.launch
 
 private data class FolderOption(val displayName: String, val fullPath: String)
 
+/**
+ * ダウンロードボタン アイコンコンポーネント
+ */
 @Composable
-fun DownloadingMedia(
+fun DownloadingMediaButton(
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    FilledTonalIconButton(
+        modifier = modifier
+            .padding(12.dp)
+            .padding(top = 35.dp)
+            .size(40.dp),
+        onClick = onClick,
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = MaterialTheme.colorScheme.onSurface
+        )
+    ) {
+        Icon(
+            imageVector = Icons.Download,
+            contentDescription = "ダウンロード",
+            modifier = Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+/**
+ * メディアダウンロード カードUIパネルコンポーネント
+ */
+@Composable
+fun DownloadingMediaCard(
     url: String = "",
     path: String = "",
     mediaFiles: MusicMediaList? = null,
-    onDownloadComplete: (() -> Unit)? = null
+    onDownloadComplete: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
 ) {
     val termuxLauncher = rememberTermuxLauncher()
     val scope = rememberCoroutineScope()
 
-    var isExpanded by remember { mutableStateOf(false) }
     var isFolderMenuExpanded by remember { mutableStateOf(false) }
 
+    // 入力状態
     val urlState = rememberTextFieldState(initialText = if (url != "null") url else "")
     val pathState = rememberTextFieldState(initialText = if (path != "null") path else "")
     val extraArgsState = rememberTextFieldState(initialText = "")
 
+    // フォルダ選択リストの構築（Rootを元とし、配下のサブフォルダを収集）
     val folderOptions = remember(path, mediaFiles) {
         val list = mutableListOf<FolderOption>()
         val rootPath = if (path != "null" && path.isNotEmpty()) path else (mediaFiles?.name ?: "")
@@ -94,6 +127,7 @@ fun DownloadingMedia(
         list
     }
 
+    // 初期値が変わったら反映
     LaunchedEffect(url, path) {
         if (url != "null" && url.isNotEmpty()) {
             urlState.setTextAndPlaceCursorAtEnd(url)
@@ -103,220 +137,231 @@ fun DownloadingMedia(
         }
     }
 
+    // ダウンロード状態
     var statusState by remember { mutableStateOf("idle") }
     var statusText by remember { mutableStateOf("") }
     var progressValue by remember { mutableFloatStateOf(0f) }
     var speedText by remember { mutableStateOf("") }
 
     Column(
-        horizontalAlignment = Alignment.Start
-    ) {
-        FilledTonalIconButton(
-            modifier = Modifier
-                .padding(12.dp)
-                .padding(top = 35.dp)
-                .size(40.dp),
-            onClick = { isExpanded = !isExpanded },
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurface
+        modifier = modifier
+            .padding(start = 12.dp)
+            .width(280.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                RoundedCornerShape(16.dp)
             )
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(
+            text = "メディアダウンロード",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        // YouTube URL
+        TextField(
+            state = urlState,
+            modifier = Modifier.fillMaxWidth(),
+            lineLimits = TextFieldLineLimits.SingleLine,
+            placeholder = { Text("YouTube URL") }
+        )
+
+        // 保存先フォルダ選択 (Material 3 標準 DropdownMenu)
+        Box(
+            modifier = Modifier.fillMaxWidth()
         ) {
-            Icon(
-                imageVector = Icons.Download,
-                contentDescription = "ダウンロード",
-                modifier = Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurface
+            val currentPathText = pathState.text.toString()
+            val selectedOptionName = folderOptions.firstOrNull { it.fullPath == currentPathText }?.displayName
+                ?: if (currentPathText.isNotEmpty()) currentPathText else "保存先フォルダを選択"
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainer)
+                    .clickable { isFolderMenuExpanded = !isFolderMenuExpanded }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = selectedOptionName,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = if (isFolderMenuExpanded) "▲" else "▼",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            DropdownMenu(
+                expanded = isFolderMenuExpanded,
+                onDismissRequest = { isFolderMenuExpanded = false },
+                modifier = Modifier.width(248.dp)
+            ) {
+                folderOptions.forEach { option ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option.displayName,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = if (option.fullPath == currentPathText) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Folder2,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        onClick = {
+                            pathState.setTextAndPlaceCursorAtEnd(option.fullPath)
+                            isFolderMenuExpanded = false
+                        }
+                    )
+                }
+            }
+        }
+
+        // 追加引数
+        TextField(
+            state = extraArgsState,
+            modifier = Modifier.fillMaxWidth(),
+            lineLimits = TextFieldLineLimits.SingleLine,
+            placeholder = { Text("追加引数 (例: -f bestaudio)") }
+        )
+
+        // 進捗表示
+        if (statusState != "idle") {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = when (statusState) {
+                    "updating" -> "yt-dlp & 依存ライブラリ更新中..."
+                    "server" -> "サーバー起動中..."
+                    "downloading" -> "ダウンロード中 ${(progressValue * 100).toInt()}% $speedText"
+                    "finished" -> "ダウンロード完了！"
+                    "error" -> if (statusText.isNotEmpty()) "エラー: $statusText" else "エラーが発生しました"
+                    else -> statusText
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = if (statusState == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Medium
+            )
+
+            LinearProgressIndicator(
+                progress = { if (statusState == "updating" || statusState == "server") 0.5f else progressValue },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceVariant
             )
         }
 
-        if (isExpanded) {
-            Column(
-                modifier = Modifier
-                    .padding(start = 12.dp)
-                    .width(280.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f))
-                    .border(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        RoundedCornerShape(16.dp)
-                    )
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "メディアダウンロード",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
+        // ダウンロードボタン
+        Button(
+            onClick = {
+                val inputUrl = urlState.text.toString().trim()
+                val inputPath = pathState.text.toString().trim()
+                val inputExtraArgs = extraArgsState.text.toString().trim()
 
-                TextField(
-                    state = urlState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = { Text("YouTube URL") }
-                )
+                if (inputUrl.isNotEmpty() && inputPath.isNotEmpty() && statusState != "downloading") {
+                    scope.launch {
+                        progressValue = 0f
+                        speedText = ""
+                        statusText = ""
 
-                Box(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    val currentPathText = pathState.text.toString()
-                    val selectedOptionName = folderOptions.firstOrNull { it.fullPath == currentPathText }?.displayName
-                        ?: if (currentPathText.isNotEmpty()) currentPathText else "保存先フォルダを選択"
+                        statusState = "updating"
+                        termuxLauncher.runBashCommand("pip install -U yt-dlp fastapi uvicorn", inBackground = true)
+                        delay(3000L)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .clickable { isFolderMenuExpanded = !isFolderMenuExpanded }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = selectedOptionName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = if (isFolderMenuExpanded) "▲" else "▼",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
+                        statusState = "server"
+                        val cmd = buildFastApiPythonCommand(inputUrl, inputPath, inputExtraArgs)
+                        termuxLauncher.runBashCommand(cmd, inBackground = true)
 
-                    DropdownMenu(
-                        expanded = isFolderMenuExpanded,
-                        onDismissRequest = { isFolderMenuExpanded = false },
-                        modifier = Modifier.width(248.dp)
-                    ) {
-                        folderOptions.forEach { option ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = option.displayName,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (option.fullPath == currentPathText) FontWeight.Bold else FontWeight.Normal
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Folder,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                },
-                                onClick = {
-                                    pathState.setTextAndPlaceCursorAtEnd(option.fullPath)
-                                    isFolderMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
+                        statusState = "downloading"
+                        var connected = false
+                        var lastException: Exception? = null
 
-                TextField(
-                    state = extraArgsState,
-                    modifier = Modifier.fillMaxWidth(),
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    placeholder = { Text("追加引数 (例: -f bestaudio)") }
-                )
-
-                if (statusState != "idle") {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = when (statusState) {
-                            "updating" -> "yt-dlp & 依存ライブラリ更新中..."
-                            "server" -> "サーバー起動中..."
-                            "downloading" -> "ダウンロード中 ${(progressValue * 100).toInt()}% $speedText"
-                            "finished" -> "ダウンロード完了！"
-                            "error" -> if (statusText.isNotEmpty()) "エラー: $statusText" else "エラーが発生しました"
-                            else -> statusText
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (statusState == "error") MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
-                    )
-
-                    LinearProgressIndicator(
-                        progress = { if (statusState == "updating" || statusState == "server") 0.5f else progressValue },
-                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
-                        color = MaterialTheme.colorScheme.primary,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant
-                    )
-                }
-
-                Button(
-                    onClick = {
-                        val inputUrl = urlState.text.toString().trim()
-                        val inputPath = pathState.text.toString().trim()
-                        val inputExtraArgs = extraArgsState.text.toString().trim()
-
-                        if (inputUrl.isNotEmpty() && inputPath.isNotEmpty() && statusState != "downloading") {
-                            scope.launch {
-                                progressValue = 0f
-                                speedText = ""
-                                statusText = ""
-
-                                statusState = "updating"
-                                termuxLauncher.runBashCommand("pip install -U yt-dlp fastapi uvicorn", inBackground = true)
-                                delay(3000L)
-
-                                statusState = "server"
-                                val cmd = buildFastApiPythonCommand(inputUrl, inputPath, inputExtraArgs)
-                                termuxLauncher.runBashCommand(cmd, inBackground = true)
-
-                                statusState = "downloading"
-                                var connected = false
-                                var lastException: Exception? = null
-
-                                for (attempt in 1..10) {
-                                    delay(1000L)
-                                    try {
-                                        listenToSseProgress { pObj: DownloadProgress ->
-                                            connected = true
-                                            progressValue = pObj.progress
-                                            speedText = pObj.speed
-                                            if (pObj.status == "downloading") {
-                                                statusState = "downloading"
-                                            } else if (pObj.status == "finished") {
-                                                statusState = "finished"
-                                                progressValue = 1.0f
-                                                onDownloadComplete?.invoke()
-                                            } else if (pObj.status == "error") {
-                                                statusState = "error"
-                                                statusText = pObj.errorMessage.ifEmpty { "ダウンロードエラーが発生しました" }
-                                            }
-                                        }
-                                        if (connected) break
-                                    } catch (e: Exception) {
-                                        lastException = e
+                        for (attempt in 1..10) {
+                            delay(1000L)
+                            try {
+                                listenToSseProgress { pObj: DownloadProgress ->
+                                    connected = true
+                                    progressValue = pObj.progress
+                                    speedText = pObj.speed
+                                    if (pObj.status == "downloading") {
+                                        statusState = "downloading"
+                                    } else if (pObj.status == "finished") {
+                                        statusState = "finished"
+                                        progressValue = 1.0f
+                                        onDownloadComplete?.invoke()
+                                    } else if (pObj.status == "error") {
+                                        statusState = "error"
+                                        statusText = pObj.errorMessage.ifEmpty { "ダウンロードエラーが発生しました" }
                                     }
                                 }
-
-                                if (!connected && statusState != "finished" && statusState != "error") {
-                                    statusState = "error"
-                                    statusText = lastException?.message ?: "Termuxサーバーとの通信に失敗しました"
-                                }
+                                if (connected) break
+                            } catch (e: Exception) {
+                                lastException = e
                             }
                         }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = MaterialTheme.colorScheme.onPrimary
-                    )
-                ) {
-                    Text(if (statusState == "downloading") "ダウンロード中..." else "ダウンロード開始")
+
+                        if (!connected && statusState != "finished" && statusState != "error") {
+                            statusState = "error"
+                            statusText = lastException?.message ?: "Termuxサーバーとの通信に失敗しました"
+                        }
+                    }
                 }
-            }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            )
+        ) {
+            Text(if (statusState == "downloading") "ダウンロード中..." else "ダウンロード開始")
+        }
+    }
+}
+
+/**
+ * 統合型ダウンロードコンポーネント (自己状態管理付き)
+ */
+@Composable
+fun DownloadingMedia(
+    url: String = "",
+    path: String = "",
+    mediaFiles: MusicMediaList? = null,
+    onDownloadComplete: (() -> Unit)? = null
+) {
+    var isExpanded by remember { mutableStateOf(false) }
+
+    Column(
+        horizontalAlignment = Alignment.Start
+    ) {
+        DownloadingMediaButton(
+            onClick = { isExpanded = !isExpanded }
+        )
+
+        if (isExpanded) {
+            DownloadingMediaCard(
+                url = url,
+                path = path,
+                mediaFiles = mediaFiles,
+                onDownloadComplete = onDownloadComplete
+            )
         }
     }
 }

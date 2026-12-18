@@ -71,7 +71,8 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.components.CreateList
 import com.example.nocturne.GUI.components.CustomSlider
-import com.example.nocturne.GUI.components.DownloadingMedia
+import com.example.nocturne.GUI.components.DownloadingMediaButton
+import com.example.nocturne.GUI.components.DownloadingMediaCard
 import com.example.nocturne.GUI.components.SarchMediaFiles
 import com.example.nocturne.GUI.components.SettingDivider
 import com.example.nocturne.GUI.components.SettingRow
@@ -154,109 +155,49 @@ private fun parseHexColor(hex: String): Color? {
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
-    // キー名とデフォルト値を指定するだけで全自動でロード＆保存されるState
-    var seedColor by rememberSettingState("seed_color", Color(0xFF6750A4))
+    // --- 1. 共通・基盤 State ---
+    val scope = rememberCoroutineScope()
+    val hazeState = remember { HazeState() }
+    val dataStorage = rememberDataStorage()
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+    val mediaFiles = rememberMusicMediaList(musicsUrl, refreshTrigger)
 
+    // --- 2. 設定・テーマ State ---
+    var seedColor by rememberSettingState("seed_color", Color(0xFF6750A4))
     var volume by rememberSettingState("saved_volume", 1.0f)
     var speed by rememberSettingState("saved_speed", 1.0f)
     var isLoop by rememberSettingState("saved_loop", false)
     var isDark by rememberSettingState("dark_theme", isSystemInDarkTheme())
-
-
-    val hazeState = remember { HazeState() }
-    var refreshTrigger by remember { mutableIntStateOf(0) }
-    val mediaFiles = rememberMusicMediaList(musicsUrl, refreshTrigger)
-    val dataStorage = rememberDataStorage()
-    val scope = rememberCoroutineScope()
-
-    //テキスト入力
     val colorText = rememberTextFieldState(initialText = seedColor.toHex())
 
-    LaunchedEffect(colorText.text) {
-        val parsed = parseHexColor(colorText.text.toString())
-        if (parsed != null && parsed != seedColor) {
-            seedColor = parsed
-        }
-    }
-
-    LaunchedEffect(seedColor) {
-        val currentParsed = parseHexColor(colorText.text.toString())
-        if (currentParsed != seedColor) {
-            colorText.edit {
-                replace(0, length, seedColor.toHex())
-            }
-        }
-    }
-
-
-    LaunchedEffect(volume, speed) {
-        PlayerController.volume = volume
-        PlayerController.playbackSpeed = speed
-    }
-
-    // musics
+    // --- 3. 音楽再生・プレイリスト State ---
+    var nowMusic by remember { mutableStateOf("") }
     var isOpenMusics by remember { mutableStateOf(false) }
     var onMusicListHandle by remember { mutableStateOf(false) }
-    var nowMusic by remember { mutableStateOf("") }
+    var musicPlayList by remember { mutableStateOf(listOf<PlayListItem>()) }
+    val allFiles = remember(mediaFiles) { mediaFiles?.allFiles ?: emptyList() }
 
-
+    // 検索・リストスクロール・ドラッグ
+    var isSarchMode by remember { mutableStateOf(false) }
+    val SarchText = rememberTextFieldState()
+    val lazyListState = rememberLazyListState()
+    var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
+    var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
     var isDrag by remember { mutableStateOf(false) }
     var dragItem by remember { mutableStateOf<MediaItem?>(null) }
     var currentTouchY by remember { mutableFloatStateOf(0f) }
 
-    val lazyListState = rememberLazyListState()
-    var lazyColumnTopY by remember { mutableFloatStateOf(0f) }
-    var lazyColumnHeight by remember { mutableFloatStateOf(0f) }
-
+    // --- 4. モード・オーバーレイ表示 State ---
+    var openSettings by remember { mutableStateOf(false) }
     var isShowSleepMode by remember { mutableStateOf(false) }
+    var isShowDownloading by remember { mutableStateOf(false) }
+
+    // スリープタイマー
     var sleepTimerText by remember { mutableStateOf("30") }
     var isSleepTimerRunning by remember { mutableStateOf(false) }
     var sleepTimerRemainingSeconds by remember { mutableIntStateOf(0) }
 
-    var isSarchMode by remember { mutableStateOf(false) }
-    val SarchText = rememberTextFieldState()
-
-    LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
-        if (isSleepTimerRunning) {
-            if (sleepTimerRemainingSeconds > 0) {
-                delay(1000L)
-                sleepTimerRemainingSeconds -= 1
-            } else {
-                PlayerController.pause()
-                isSleepTimerRunning = false
-            }
-        }
-    }
-
-    //settings
-    var openSettings by remember { mutableStateOf(false) }
-
-    // ドラッグ中にリスト端に近づいた時の自動スクロール処理
-    LaunchedEffect(isDrag, currentTouchY) {
-        if (isDrag && lazyColumnHeight > 0f) {
-            val topThreshold = lazyColumnTopY + 120f
-            val bottomThreshold = lazyColumnTopY + lazyColumnHeight - 120f
-
-            while (isDrag) {
-                if (currentTouchY < topThreshold) {
-                    val speed = ((topThreshold - currentTouchY) * 0.3f).coerceAtLeast(10f)
-                    lazyListState.scrollBy(-speed)
-                } else if (currentTouchY > bottomThreshold) {
-                    val speed = ((currentTouchY - bottomThreshold) * 0.3f).coerceAtLeast(10f)
-                    lazyListState.scrollBy(speed)
-                } else {
-                    break
-                }
-                delay(16)
-            }
-        }
-    }
-
-    var musicPlayList by remember {
-        mutableStateOf(listOf<PlayListItem>())
-    }
-
-    val allFiles = remember(mediaFiles) { mediaFiles?.allFiles ?: emptyList() }
+    // --- 5. ヘルパー関数 ---
 
     // 有効なプレイリスト（チェック項目がある場合はそれら、全解除されている場合は全ファイル）を取得
     fun getEffectiveList(): List<PlayListItem> {
@@ -310,6 +251,65 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
         }
     }
 
+    // --- 6. Side Effects (LaunchedEffect 処理群) ---
+
+    // テーマ・シードカラー入力の同期
+    LaunchedEffect(colorText.text) {
+        val parsed = parseHexColor(colorText.text.toString())
+        if (parsed != null && parsed != seedColor) {
+            seedColor = parsed
+        }
+    }
+
+    LaunchedEffect(seedColor) {
+        val currentParsed = parseHexColor(colorText.text.toString())
+        if (currentParsed != seedColor) {
+            colorText.edit {
+                replace(0, length, seedColor.toHex())
+            }
+        }
+    }
+
+    // 音量・再生速度の反映
+    LaunchedEffect(volume, speed) {
+        PlayerController.volume = volume
+        PlayerController.playbackSpeed = speed
+    }
+
+    // スリープタイマーカウントダウン
+    LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
+        if (isSleepTimerRunning) {
+            if (sleepTimerRemainingSeconds > 0) {
+                delay(1000L)
+                sleepTimerRemainingSeconds -= 1
+            } else {
+                PlayerController.pause()
+                isSleepTimerRunning = false
+            }
+        }
+    }
+
+    // ドラッグ中の自動スクロール処理
+    LaunchedEffect(isDrag, currentTouchY) {
+        if (isDrag && lazyColumnHeight > 0f) {
+            val topThreshold = lazyColumnTopY + 120f
+            val bottomThreshold = lazyColumnTopY + lazyColumnHeight - 120f
+
+            while (isDrag) {
+                if (currentTouchY < topThreshold) {
+                    val speed = ((topThreshold - currentTouchY) * 0.3f).coerceAtLeast(10f)
+                    lazyListState.scrollBy(-speed)
+                } else if (currentTouchY > bottomThreshold) {
+                    val speed = ((currentTouchY - bottomThreshold) * 0.3f).coerceAtLeast(10f)
+                    lazyListState.scrollBy(speed)
+                } else {
+                    break
+                }
+                delay(16)
+            }
+        }
+    }
+
     // mediaFilesが更新された時にJSONを自動保存および初期選択・プレイリストを同期
     LaunchedEffect(mediaFiles) {
         mediaFiles?.let { profile ->
@@ -333,11 +333,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     LaunchedEffect(PlayerController.isEnded) {
         if (PlayerController.isEnded) {
             if (isLoop) {
-                // 1曲リピート有効時: 現在の曲をリピート
                 PlayerController.seekTo(0L)
                 PlayerController.play()
             } else {
-                // リピート無効時: チェックされた曲があれば次へ、なければ停止
                 if (musicPlayList.isNotEmpty()) {
                     val nextPath = getNextTrackPath()
                     if (nextPath.isNotEmpty()) {
@@ -371,6 +369,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         tap = true
 
                         isShowSleepMode = false
+                        isShowDownloading = false
 
                         val startY = down.position.y
                         val startX = down.position.x
@@ -675,7 +674,8 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                             .padding(12.dp)
                             .padding(top = 35.dp)
                             .size(40.dp),
-                        onClick = { isShowSleepMode = !isShowSleepMode },
+                        onClick = { isShowSleepMode = !isShowSleepMode
+                        isShowDownloading = false},
                         colors = IconButtonDefaults.filledTonalIconButtonColors(
                             containerColor = MaterialTheme.colorScheme.surfaceVariant,
                             contentColor = MaterialTheme.colorScheme.onSurface
@@ -782,24 +782,31 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 Column(
                     horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxSize()
                 ) {
-                    DownloadingMedia(
-                        path = musicsUrl,
-                        mediaFiles = mediaFiles,
-                        onDownloadComplete = {
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
-                                    mediaFiles?.let { profile ->
-                                        val mergedProfile = mergeMediaList(profile, scannedProfile)
-                                        saveProfileToPath(musicsUrl, mergedProfile)
+                    DownloadingMediaButton(
+                        onClick = { isShowDownloading = !isShowDownloading
+                        isShowSleepMode = false}
+                    )
+
+                    if (isShowDownloading) {
+                        DownloadingMediaCard(
+                            path = musicsUrl,
+                            mediaFiles = mediaFiles,
+                            onDownloadComplete = {
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        val scannedProfile = scanDirectory(PlatformFile(musicsUrl))
+                                        mediaFiles?.let { profile ->
+                                            val mergedProfile = mergeMediaList(profile, scannedProfile)
+                                            saveProfileToPath(musicsUrl, mergedProfile)
+                                        }
+                                    } catch (_: Exception) {}
+                                    withContext(Dispatchers.Main) {
+                                        refreshTrigger++
                                     }
-                                } catch (_: Exception) {}
-                                withContext(Dispatchers.Main) {
-                                    refreshTrigger++
                                 }
                             }
-                        }
-                    )
+                        )
+                    }
                 }
 
             }
