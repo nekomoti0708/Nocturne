@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Nocturne ダークスプラッシュ & ウィンドウテーマ -->
+    <style name="Theme.Nocturne" parent="android:Theme.Material.NoActionBar">
+        <!-- 起動時のウィンドウ背景をダークカラー (#120E29) に統一 -->
+        <item name="android:windowBackground">#120E29</item>
+
+        <!-- Android 12+ (API 31+) スプラッシュ画面の設定 -->
+        <item name="android:windowSplashScreenBackground" tools:targetApi="31">#120E29</item>
+        <item name="android:windowSplashScreenAnimatedIcon" tools:targetApi="31">@drawable/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenIconBackgroundColor" tools:targetApi="31">#120E29</item>
+
+        <!-- ステータスバー / ナビゲーションバーの背景色を同期 -->
+        <item name="android:statusBarColor">#120E29</item>
+        <item name="android:navigationBarColor">#120E29</item>
+    </style>
+</resources>

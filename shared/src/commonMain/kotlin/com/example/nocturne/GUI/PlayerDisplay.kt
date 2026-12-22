@@ -37,11 +37,14 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.runtime.Composable
@@ -154,7 +157,6 @@ private fun parseHexColor(hex: String): Color? {
     }
 }
 
-@Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
@@ -174,6 +176,13 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var isDark by rememberSettingState("dark_theme", isSystemInDarkTheme())
     val colorText = rememberTextFieldState(initialText = seedColor.toHex())
 
+    // EQ設定の自動保存・復元 State
+    var savedEqEnabled by rememberSettingState("saved_eq_enabled", false)
+    var savedEqPreset by rememberSettingState("saved_eq_preset", (-1).toShort())
+    var savedEqBass by rememberSettingState("saved_eq_bass", 0f)
+    var savedEqMid by rememberSettingState("saved_eq_mid", 0f)
+    var savedEqTreble by rememberSettingState("saved_eq_treble", 0f)
+
     // --- 3. 音楽再生・プレイリスト State ---
     var nowMusic by remember { mutableStateOf("") }
     var isOpenMusics by remember { mutableStateOf(false) }
@@ -192,10 +201,10 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     var currentTouchY by remember { mutableFloatStateOf(0f) }
 
     // --- 4. モード・オーバーレイ表示 State ---
-    var openSettings by remember { mutableStateOf(false) }
+    var isOpenSettings by remember { mutableStateOf(false) }
     var isShowSleepMode by remember { mutableStateOf(false) }
     var isShowDownloading by remember { mutableStateOf(false) }
-    var isShowEq by remember { mutableStateOf(false) }
+    var isOpenEq by remember { mutableStateOf(false) }
 
     // スリープタイマー
     var sleepTimerText by remember { mutableStateOf("30") }
@@ -281,6 +290,20 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
         PlayerController.playbackSpeed = speed
     }
 
+    // EQ設定の自動復元
+    LaunchedEffect(PlayerController.numberOfBands) {
+        if (PlayerController.numberOfBands > 0) {
+            PlayerController.setEqualizerEnabled(savedEqEnabled)
+            if (savedEqPreset >= 0) {
+                PlayerController.usePreset(savedEqPreset)
+            } else {
+                PlayerController.bassLevel = savedEqBass
+                PlayerController.midLevel = savedEqMid
+                PlayerController.trebleLevel = savedEqTreble
+            }
+        }
+    }
+
     // スリープタイマーカウントダウン
     LaunchedEffect(isSleepTimerRunning, sleepTimerRemainingSeconds) {
         if (isSleepTimerRunning) {
@@ -358,6 +381,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
     // pointer
     var pointer: DpOffset by remember { mutableStateOf(DpOffset.Zero) }
     var tap by remember { mutableStateOf(false) }
+    var eventLessTap by remember { mutableStateOf(false) }
 
     // テーマ
     DynamicMaterialTheme(
@@ -369,46 +393,57 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 .pointerInput(
                     Unit
                 ) {
+
                     awaitEachGesture {
-                        val down = awaitFirstDown()
-                        tap = true
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        eventLessTap = true
 
-                        isShowSleepMode = false
-                        isShowDownloading = false
 
-                        val startY = down.position.y
-                        val startX = down.position.x
+                        if(!down.isConsumed){
+                            tap = true
 
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.first()
 
-                            pointer = DpOffset(
-                                x = (change.position.x - startX).toDp(),
-                                y = (change.position.y - startY).toDp()
-                            )
+                            isShowSleepMode = false
+                            isShowDownloading = false
 
-                            if (!change.pressed) {
-                                val deltaY = (change.position.y - startY).toDp()
-                                val deltaX = (change.position.x - startX).toDp()
+                            val startY = down.position.y
+                            val startX = down.position.x
 
-                                if (deltaY > 50.dp) {
-                                    isOpenMusics = true
-                                }
-                                if (deltaY < (-50).dp && onMusicListHandle) {
-                                    isOpenMusics = false
-                                }
-
-                                if (openSettings && deltaX > 50.dp) {
-                                    openSettings = false
-                                }
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.first()
 
                                 pointer = DpOffset(
-                                    x = 0.dp, y = 0.dp
+                                    x = (change.position.x - startX).toDp(),
+                                    y = (change.position.y - startY).toDp()
                                 )
-                                tap = false
-                                onMusicListHandle = false
-                                break
+
+                                if (!change.pressed) {
+                                    val deltaY = (change.position.y - startY).toDp()
+                                    val deltaX = (change.position.x - startX).toDp()
+
+                                    if (deltaY > 50.dp) {
+                                        isOpenMusics = true
+                                    }
+                                    if (deltaY < (-50).dp && onMusicListHandle) {
+                                        isOpenMusics = false
+                                    }
+
+                                    if (isOpenSettings && deltaX > 50.dp) {
+                                        isOpenSettings = false
+                                    }
+
+                                    if (isOpenEq && deltaX > 50.dp) {
+                                        isOpenEq = false
+                                    }
+
+                                    pointer = DpOffset(
+                                        x = 0.dp, y = 0.dp
+                                    )
+                                    tap = false
+                                    onMusicListHandle = false
+                                    break
+                                }
                             }
                         }
                     }
@@ -618,7 +653,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //settings
                         Button(
                             onClick = {
-                                openSettings = !openSettings
+                                isOpenSettings = !isOpenSettings
                             },
                             shape = CircleShape,
                             modifier = Modifier.size(55.dp),
@@ -639,7 +674,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         //eq
                         Button(
                             onClick = {
-                                isShowEq = !isShowEq
+                                isOpenEq = !isOpenEq
                             },
 
                             shape = CircleShape,
@@ -689,9 +724,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
             }
 
-            //スリープモード
+            //上部ボタン
             Box(modifier = Modifier.fillMaxSize())
             {
+
+                //スリープモード
                 Column(
                     horizontalAlignment = Alignment.End, modifier = Modifier.fillMaxSize()
                 )
@@ -718,30 +755,30 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     }
 
                     if (isShowSleepMode) {
+
                         Column(
                             modifier = Modifier
                                 .padding(end = 12.dp)
-                                .width(220.dp).clip(
-                                    shape = RoundedCornerShape(
-                                        16.dp
-                                    )
-                                )
+                                .width(220.dp)
+                                .clip(
+                                    shape = RoundedCornerShape(16.dp))
                                 .background(
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
                                         alpha = 0.95f
                                     )
                                 )
-
                                 .border(
                                     1.dp,
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                     RoundedCornerShape(16.dp)
                                 )
                                 .padding(14.dp)
+
                                 .clickable(
                                     interactionSource = remember { MutableInteractionSource() },
                                     indication = null
                                 ) {},
+
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
@@ -812,10 +849,11 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                     }
                 }
 
-
+                //ダウンロード
                 Column(
                     horizontalAlignment = Alignment.Start, modifier = Modifier.fillMaxSize()
-                ) {
+                )
+                {
                     DownloadingMediaButton(
                         onClick = {
                             isShowDownloading = !isShowDownloading
@@ -1100,7 +1138,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 modifier = Modifier.fillMaxSize()
             )
             {
-                val targetX = if (openSettings) {
+                val targetX = if (isOpenSettings) {
                     if (tap) pointer.x.coerceAtLeast(0.dp) else 0.dp
                 } else {
                     maxWidth
@@ -1140,7 +1178,9 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                                 alpha = 0.6f
                             )
                         )
-                ) {
+
+                )
+                {
 
                     Spacer(modifier = Modifier.height(50.dp))
 
@@ -1151,7 +1191,7 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Button(
-                            onClick = { openSettings = false },
+                            onClick = { isOpenSettings = false },
                             modifier = Modifier.size(44.dp),
                             shape = CircleShape,
                             contentPadding = PaddingValues(0.dp),
@@ -1319,6 +1359,322 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
                 }
             }
 
+
+            //audioEqualizer
+            BoxWithConstraints(
+                modifier = Modifier.fillMaxSize()
+            )
+            {
+                val targetX = if (isOpenEq) {
+                    if (tap) pointer.x.coerceAtLeast(0.dp) else 0.dp
+                } else {
+                    maxWidth
+                }
+
+                val offsetX by animateDpAsState(
+                    targetValue = targetX,
+                    animationSpec = if (tap) {
+                        spring(stiffness = Spring.StiffnessHigh)
+                    } else {
+                        spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow
+                        )
+                    }
+                )
+
+                Surface(
+                    color = Color.Transparent,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset(x = if (offsetX > 0.dp) offsetX else 0.dp)
+                        .clip(RoundedCornerShape(topStart = 26.dp, bottomStart = 26.dp))
+                        .hazeEffect(
+                            state = hazeState,
+                            style = HazeDefaults.style(
+                                backgroundColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                tint = HazeTint(
+                                    MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                        alpha = 0.7f
+                                    )
+                                ),
+                                blurRadius = 18.dp
+                            )
+                        )
+
+                        .background(
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(
+                                alpha = 0.6f
+                            )
+                        )
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(bottom = 24.dp)
+                    ) {
+                        Spacer(modifier = Modifier.height(50.dp))
+
+                        // ヘッダー (閉じるボタン, タイトル, ON/OFF切り替え)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Button(
+                                onClick = { isOpenEq = false },
+                                modifier = Modifier.size(44.dp),
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(0.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Folder,
+                                    contentDescription = "閉じる",
+                                    modifier = Modifier.size(22.dp).rotate(90f)
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            Text(
+                                text = "Equalizer",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f)
+                            )
+
+                            Button(
+                                onClick = {
+                                    val nextState = !PlayerController.isEqEnabled
+                                    savedEqEnabled = nextState
+                                    PlayerController.setEqualizerEnabled(nextState)
+                                },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (PlayerController.isEqEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant,
+                                    contentColor = if (PlayerController.isEqEnabled) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            ) {
+                                Text(if (PlayerController.isEqEnabled) "ON" else "OFF")
+                            }
+                        }
+
+                        HorizontalDivider(
+                            modifier = Modifier.padding(top = 8.dp),
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                        )
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            // 1. プリセット選択
+                            if (PlayerController.presetNames.isNotEmpty()) {
+                                item {
+                                    SettingSectionHeader(title = "プリセット")
+                                    var isPresetMenuExpanded by remember { mutableStateOf(false) }
+                                    val currentPresetName = if (PlayerController.currentPreset in PlayerController.presetNames.indices) {
+                                        PlayerController.presetNames[PlayerController.currentPreset.toInt()]
+                                    } else "カスタム"
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainer)
+                                                .clickable { isPresetMenuExpanded = !isPresetMenuExpanded }
+                                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = currentPresetName,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = if (isPresetMenuExpanded) "▲" else "▼",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+
+                                        DropdownMenu(
+                                            expanded = isPresetMenuExpanded,
+                                            onDismissRequest = { isPresetMenuExpanded = false },
+                                            modifier = Modifier.width(260.dp)
+                                        ) {
+                                            PlayerController.presetNames.forEachIndexed { idx, preset ->
+                                                DropdownMenuItem(
+                                                    text = {
+                                                        Text(
+                                                            text = preset,
+                                                            style = MaterialTheme.typography.bodyMedium,
+                                                            fontWeight = if (idx.toShort() == PlayerController.currentPreset) FontWeight.Bold else FontWeight.Normal
+                                                        )
+                                                    },
+                                                    onClick = {
+                                                        val presetIdx = idx.toShort()
+                                                        savedEqPreset = presetIdx
+                                                        PlayerController.usePreset(presetIdx)
+                                                        savedEqBass = PlayerController.bassLevel
+                                                        savedEqMid = PlayerController.midLevel
+                                                        savedEqTreble = PlayerController.trebleLevel
+                                                        isPresetMenuExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
+                                    SettingDivider()
+                                }
+                            }
+
+                            // 2. シンプル 3バンド音質調整 (低音, 中音, 高音)
+                            item {
+                                SettingSectionHeader(title = "イコライザー (音質)")
+                            }
+
+                            // 低音 (Bass)
+                            item {
+                                SettingRow(
+                                    title = "低音 (Bass)",
+                                    subtitle = "${if (PlayerController.bassLevel > 0) "+" else ""}${PlayerController.bassLevel.toInt()} dB",
+                                    onReset = {
+                                        PlayerController.bassLevel = 0f
+                                        savedEqBass = 0f
+                                        savedEqPreset = (-1).toShort()
+                                    }
+                                ) {
+                                    CustomSlider(
+                                        value = PlayerController.bassLevel,
+                                        onValueChange = { newDb ->
+                                            PlayerController.bassLevel = newDb
+                                            savedEqBass = newDb
+                                            savedEqPreset = (-1).toShort()
+                                        },
+                                        valueRange = -15f..15f,
+                                        modifier = Modifier.width(140.dp)
+                                    )
+                                }
+                            }
+
+                            item { SettingDivider() }
+
+                            // 中音 (Mid)
+                            item {
+                                SettingRow(
+                                    title = "中音 (Mid)",
+                                    subtitle = "${if (PlayerController.midLevel > 0) "+" else ""}${PlayerController.midLevel.toInt()} dB",
+                                    onReset = {
+                                        PlayerController.midLevel = 0f
+                                        savedEqMid = 0f
+                                        savedEqPreset = (-1).toShort()
+                                    }
+                                ) {
+                                    CustomSlider(
+                                        value = PlayerController.midLevel,
+                                        onValueChange = { newDb ->
+                                            PlayerController.midLevel = newDb
+                                            savedEqMid = newDb
+                                            savedEqPreset = (-1).toShort()
+                                        },
+                                        valueRange = -15f..15f,
+                                        modifier = Modifier.width(140.dp)
+                                    )
+                                }
+                            }
+
+                            item { SettingDivider() }
+
+                            // 高音 (Treble)
+                            item {
+                                SettingRow(
+                                    title = "高音 (Treble)",
+                                    subtitle = "${if (PlayerController.trebleLevel > 0) "+" else ""}${PlayerController.trebleLevel.toInt()} dB",
+                                    onReset = {
+                                        PlayerController.trebleLevel = 0f
+                                        savedEqTreble = 0f
+                                        savedEqPreset = (-1).toShort()
+                                    }
+                                ) {
+                                    CustomSlider(
+                                        value = PlayerController.trebleLevel,
+                                        onValueChange = { newDb ->
+                                            PlayerController.trebleLevel = newDb
+                                            savedEqTreble = newDb
+                                            savedEqPreset = (-1).toShort()
+                                        },
+                                        valueRange = -15f..15f,
+                                        modifier = Modifier.width(140.dp)
+                                    )
+                                }
+                            }
+
+                            item { SettingDivider() }
+
+                            // 3. サウンドエフェクト (バスブースト & サラウンド)
+                            item {
+                                SettingSectionHeader(title = "サウンドエフェクト")
+                            }
+
+                            item {
+                                var bassVal by remember { mutableFloatStateOf(0f) }
+                                SettingRow(
+                                    title = "バスブースト",
+                                    subtitle = "${(bassVal * 100).toInt()}%",
+                                    onReset = {
+                                        bassVal = 0f
+                                        PlayerController.setBassBoostStrength(0)
+                                    }
+                                ) {
+                                    CustomSlider(
+                                        value = bassVal,
+                                        onValueChange = {
+                                            bassVal = it
+                                            PlayerController.setBassBoostStrength((it * 1000).toInt().toShort())
+                                        },
+                                        modifier = Modifier.width(140.dp)
+                                    )
+                                }
+                            }
+
+                            item { SettingDivider() }
+
+                            item {
+                                var virtualVal by remember { mutableFloatStateOf(0f) }
+                                SettingRow(
+                                    title = "サラウンド (Virtualizer)",
+                                    subtitle = "${(virtualVal * 100).toInt()}%",
+                                    onReset = {
+                                        virtualVal = 0f
+                                        PlayerController.setVirtualizerStrength(0)
+                                    }
+                                ) {
+                                    CustomSlider(
+                                        value = virtualVal,
+                                        onValueChange = {
+                                            virtualVal = it
+                                            PlayerController.setVirtualizerStrength((it * 1000).toInt().toShort())
+                                        },
+                                        modifier = Modifier.width(140.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
 
         }
     }

@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <style>
+      .cls-1{fill:url(#linear-gradient-1)}
+      .cls-2{fill:url(#Sunset)}
+      .cls-3{fill:none;stroke:#222023;stroke-width:35;stroke-miterlimit:10}
+    </style>
+    <linearGradient id="linear-gradient-1" x1="0" y1="512" x2="512" y2="0" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#008ac2"/>
+      <stop offset="0" stop-color="#008ac2"/>
+      <stop offset="0" stop-color="#992c95"/>
+      <stop offset="1" stop-color="#3d386c"/>
+    </linearGradient>
+    <linearGradient id="Sunset" x1="424.364" y1="424.364" x2="87.636" y2="87.636" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#fabb55"/>
+      <stop offset="1" stop-color="#ce344b"/>
+    </linearGradient>
+    <clipPath id="clip-path-1">
+      <path d="M-79.706 -54.577 L621.743 -54.577 L621.743 609.856 L-79.706 609.856 Z M420.971 289.797 C423.196 278.878 424.364 267.576 424.364 256 C424.364 163.015 348.985 87.636 256 87.636 C186.832 87.636 127.406 129.345 101.501 188.985 Z"/>
+    </clipPath>
+    <mask id="mask-1" maskUnits="userSpaceOnUse" color-interpolation="sRGB" x="15.61" y="139.161" width="480.78" height="233.677">
+    <rect x="15.61" y="139.161" width="480.78" height="233.677" fill="white"/>
+    <g>
+    </g>
+    </mask>
+  </defs>
+  <title>Artboard 1</title>
+  <g id="Layer_4">
+    <rect x="0" y="0" width="512" height="512" class="cls-1"/>
+  </g>
+  <g id="Layer_1">
+    <circle cx="256" cy="256" r="168.364" class="cls-2"/>
+    <g id="Layer_2">
+      <g id="Layer_3">
+        <g clip-path="url(#clip-path-1)">
+          <g mask="url(#mask-1)">
+            <path d="M36.15 181.693 C47.886 146.97 155.83 152.089 277.25 193.128 C398.67 234.167 487.586 295.584 475.85 330.307 C464.114 365.03 356.17 359.911 234.75 318.872 C113.33 277.833 24.414 216.416 36.15 181.693 Z" class="cls-3"/>
+          </g>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>

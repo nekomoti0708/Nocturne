@@ -19,7 +19,6 @@ val Icons.Download: ImageVector
             viewportHeight = 24f
         ).apply {
             path(
-                fill = SolidColor(Color.White),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.3f
             ) {
@@ -33,7 +32,6 @@ val Icons.Download: ImageVector
                 moveTo(5.108f, 14.543f)
             }
             path(
-                fill = SolidColor(Color.White),
                 stroke = SolidColor(Color.Black),
                 strokeLineWidth = 1.3f
             ) {

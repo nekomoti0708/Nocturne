@@ -1,10 +1,10 @@
 package com.example.nocturne
 
 import android.content.ComponentName
-import android.net.Uri
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -22,7 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
@@ -74,12 +73,62 @@ actual object PlayerController {
         }
 
     // --- AudioFx (EQ) 状態 ---
-    var isEqEnabled by mutableStateOf(false)
-    var numberOfBands by mutableStateOf<Short>(0)
-    var bandLevelRange by mutableStateOf(Pair<Short, Short>(-1500, 1500)) // (min, max) in mB
-    var presetNames by mutableStateOf<List<String>>(emptyList())
-    var currentPreset by mutableStateOf<Short>(-1)
-    var bandLevels by mutableStateOf<Map<Short, Short>>(emptyMap())
+    actual var isEqEnabled by mutableStateOf(false)
+    actual var numberOfBands by mutableStateOf<Short>(0)
+    actual var bandLevelRange by mutableStateOf(Pair<Short, Short>(-1500, 1500)) // (min, max) in mB
+    actual var presetNames by mutableStateOf<List<String>>(emptyList())
+    actual var currentPreset by mutableStateOf<Short>(-1)
+    actual var bandLevels by mutableStateOf<Map<Short, Short>>(emptyMap())
+
+    // 3バンド音質調整 State (低音, 中音, 高音)
+    private var _bassLevel by mutableFloatStateOf(0f)
+    actual var bassLevel: Float
+        get() = _bassLevel
+        set(value) {
+            val clampedDb = value.coerceIn(-15f, 15f)
+            _bassLevel = clampedDb
+            val mB = (clampedDb * 100).toInt().toShort()
+            val num = numberOfBands.toInt()
+            if (num >= 5) {
+                setBandLevel(0, mB)
+                setBandLevel(1, mB)
+            } else if (num > 0) {
+                setBandLevel(0, mB)
+            }
+        }
+
+    private var _midLevel by mutableFloatStateOf(0f)
+    actual var midLevel: Float
+        get() = _midLevel
+        set(value) {
+            val clampedDb = value.coerceIn(-15f, 15f)
+            _midLevel = clampedDb
+            val mB = (clampedDb * 100).toInt().toShort()
+            val num = numberOfBands.toInt()
+            if (num >= 5) {
+                setBandLevel(2, mB)
+            } else if (num >= 2) {
+                setBandLevel(1, mB)
+            }
+        }
+
+    private var _trebleLevel by mutableFloatStateOf(0f)
+    actual var trebleLevel: Float
+        get() = _trebleLevel
+        set(value) {
+            val clampedDb = value.coerceIn(-15f, 15f)
+            _trebleLevel = clampedDb
+            val mB = (clampedDb * 100).toInt().toShort()
+            val num = numberOfBands.toInt()
+            if (num >= 5) {
+                setBandLevel(3, mB)
+                setBandLevel(4, mB)
+            } else if (num > 2) {
+                for (i in 2 until num) {
+                    setBandLevel(i.toShort(), mB)
+                }
+            }
+        }
 
     // --- コントロールメソッド ---
 
@@ -149,7 +198,7 @@ actual object PlayerController {
 
     // --- AudioFx (イコライザー) 関連操作 ---
 
-    fun setEqualizerEnabled(enabled: Boolean) {
+    actual fun setEqualizerEnabled(enabled: Boolean) {
         try {
             equalizer?.enabled = enabled
             isEqEnabled = equalizer?.enabled == true
@@ -161,7 +210,7 @@ actual object PlayerController {
     /**
      * 指定バンドの中心周波数 (Hz) を取得
      */
-    fun getCenterFreq(band: Short): Int {
+    actual fun getCenterFreq(band: Short): Int {
         return try {
             (equalizer?.getCenterFreq(band) ?: 0) / 1000
         } catch (e: Exception) {
@@ -172,7 +221,7 @@ actual object PlayerController {
     /**
      * 指定バンドのレベル (mB) を取得
      */
-    fun getBandLevel(band: Short): Short {
+    actual fun getBandLevel(band: Short): Short {
         return try {
             equalizer?.getBandLevel(band) ?: 0
         } catch (e: Exception) {
@@ -183,7 +232,7 @@ actual object PlayerController {
     /**
      * 指定バンドのレベル (mB) を設定
      */
-    fun setBandLevel(band: Short, level: Short) {
+    actual fun setBandLevel(band: Short, level: Short) {
         try {
             val range = bandLevelRange
             val clampedLevel = level.coerceIn(range.first, range.second)
@@ -196,10 +245,12 @@ actual object PlayerController {
         }
     }
 
+
+
     /**
      * プリセットの適用
      */
-    fun usePreset(presetIndex: Short) {
+    actual fun usePreset(presetIndex: Short) {
         try {
             equalizer?.usePreset(presetIndex)
             currentPreset = presetIndex
@@ -212,7 +263,7 @@ actual object PlayerController {
     /**
      * バスブースト強度設定 (0〜1000)
      */
-    fun setBassBoostStrength(strength: Short) {
+    actual fun setBassBoostStrength(strength: Short) {
         try {
             bassBoost?.apply {
                 if (!enabled) enabled = true
@@ -226,7 +277,7 @@ actual object PlayerController {
     /**
      * バーチャライザー強度設定 (0〜1000)
      */
-    fun setVirtualizerStrength(strength: Short) {
+    actual fun setVirtualizerStrength(strength: Short) {
         try {
             virtualizer?.apply {
                 if (!enabled) enabled = true
@@ -391,6 +442,21 @@ actual object PlayerController {
             map[band] = eq.getBandLevel(band)
         }
         bandLevels = map
+
+        val num = eq.numberOfBands.toInt()
+        if (num >= 5) {
+            val lowMb = (eq.getBandLevel(0) + eq.getBandLevel(1)) / 2f
+            val midMb = eq.getBandLevel(2).toFloat()
+            val highMb = (eq.getBandLevel(3) + eq.getBandLevel(4)) / 2f
+
+            _bassLevel = lowMb / 100f
+            _midLevel = midMb / 100f
+            _trebleLevel = highMb / 100f
+        } else if (num > 0) {
+            _bassLevel = (eq.getBandLevel(0)) / 100f
+            if (num > 1) _midLevel = (eq.getBandLevel(1)) / 100f
+            if (num > 2) _trebleLevel = (eq.getBandLevel(2)) / 100f
+        }
     }
 
     internal fun updatePlaybackState() {
