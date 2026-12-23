@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.media.audiofx.BassBoost
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Virtualizer
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -350,9 +349,7 @@ actual object PlayerController {
     }
 
     private fun createMediaItem(url: String): MediaItem {
-        val title = Uri.parse(url).lastPathSegment
-            ?.takeIf { it.isNotBlank() }
-            ?: "Nocturne"
+        val title = displayNameFromUri(url)
 
         return MediaItem.Builder()
             .setUri(url)

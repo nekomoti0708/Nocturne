@@ -71,6 +71,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import com.example.nocturne.GUI.components.CreateList
@@ -98,6 +99,7 @@ import com.example.nocturne.MediaItem
 import com.example.nocturne.MediaPlayer
 import com.example.nocturne.MusicMediaList
 import com.example.nocturne.PlayerController
+import com.example.nocturne.displayNameFromUri
 import com.example.nocturne.mergeMediaList
 import com.example.nocturne.models.PlayListItem
 import com.example.nocturne.rememberDataStorage
@@ -473,6 +475,20 @@ fun PlayerScene(musicsUrl: String, backHome: () -> Unit = {}) {
 
                     MediaPlayer(
                         url = nowMusic, modifier = Modifier.fillMaxSize()
+                    )
+
+                    // 再生中の曲名
+                    Text(
+                        text = displayNameFromUri(nowMusic).ifEmpty { "再生していません" },
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
                     )
 
                 }
